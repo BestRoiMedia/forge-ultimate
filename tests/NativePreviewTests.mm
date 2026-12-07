@@ -273,6 +273,15 @@ int main() {
         check(fracRep["fracture_motion"] == "deterministic Jolt rigid-body simulation",
               "fracture capture did not use Jolt rigid-body simulation");
 
+        if (!forge::gpu::supportsRaytracing()) {
+            fs::remove_all(out);
+            std::cout << "SKIP: native_gpu_video_contract raster Metal preview, non-RT PBR, "
+                         "overlay, visual diff, impostor atlas, and AVFoundation/Jolt video "
+                         "contracts passed; Metal hardware ray tracing unavailable for PBR baker "
+                         "and volumetric cinematic/review/sheet_compare checks\n";
+            return 77;
+        }
+
         // Hardware-Raytraced Metal PBR Texture Baker + Embedded PBR GLB check
         forge::Mesh wallA = forge::painted(forge::box({1.2, 1.2, 0.2}, 0.01), "aged_cedar");
         forge::Mesh wallB = forge::transformed(

@@ -1,4 +1,5 @@
 #include "forge/GLB.hpp"
+#include "forge/Preview.hpp"
 #include "forge/Recipe.hpp"
 #include "forge/ReferenceLightSweep.hpp"
 #include "forge/ReferenceRelief.hpp"
@@ -45,7 +46,7 @@ void writeTestGrayPNG(const fs::path& dest, const std::vector<uint8_t>& gray, in
     CGContextRelease(ctx);
 }
 
-void testProvenanceGuardAndReliefAndLightSweep(const fs::path& workDir) {
+fs::path testProvenanceGuardAndRelief(const fs::path& workDir) {
     fs::remove_all(workDir);
     fs::create_directories(workDir);
 
@@ -173,7 +174,10 @@ void testProvenanceGuardAndReliefAndLightSweep(const fs::path& workDir) {
         reliefRep.at("edited_meshes")[0].at("sculpt").at("max_outward_lift_mm").get<double>();
     require(maxOutward > 11.0 && maxOutward < 17.5,
             "tiled scute plates must partition cleanly without double-stacking outward lift");
+    return sculptedGLB;
+}
 
+void testRakingLightSweep(const fs::path& workDir, const fs::path& sculptedGLB) {
     forge::RakingLightSweepOptions sweepOpts;
     sweepOpts.glbPath = sculptedGLB.string();
     sweepOpts.outVideoPath = (workDir / "sweep.mp4").string();
@@ -253,8 +257,15 @@ int main(int argc, char** argv) {
     try {
         const fs::path work =
             argc > 1 ? fs::path(argv[1]) : fs::temp_directory_path() / "forge-relief-test";
-        testProvenanceGuardAndReliefAndLightSweep(work);
+        const fs::path sculptedGLB = testProvenanceGuardAndRelief(work);
         testArchitecturalFacadeRecipeAndAutoDiscovery(work);
+        if (!forge::gpu::supportsRaytracing()) {
+            std::cout << "SKIP: reference_relief_and_light_sweep_contract non-RT relief, "
+                         "provenance, and architectural facade contracts passed; Metal hardware "
+                         "ray tracing unavailable for renderRakingLightClaySweep\n";
+            return 77;
+        }
+        testRakingLightSweep(work, sculptedGLB);
         std::cout << "PASS: reference_relief_and_light_sweep_contract\n";
         return 0;
     } catch (const std::exception& e) {

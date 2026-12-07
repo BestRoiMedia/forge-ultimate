@@ -15,6 +15,7 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -51,9 +52,13 @@ static simd_float4x4 ortho(float width, float height, float far) {
 
 static NSString* source = @R"MSL(
 #include <metal_stdlib>
+#if FORGE_METAL_RT
 #include <metal_raytracing>
+#endif
 using namespace metal;
+#if FORGE_METAL_RT
 using namespace metal::raytracing;
+#endif
 struct V {float4 position,normal,color,emission;};
 struct U {float4x4 vp;float4 eye,options;};
 struct O {float4 position [[position]];float3 world;float4 normalRough;float4 colorMetal;float3 emission;};
@@ -62,7 +67,11 @@ static float n3(float3 p){float3 i=floor(p),f=fract(p);f=f*f*(3.f-2.f*f);return 
 vertex O vs(uint id [[vertex_id]],const device V* data [[buffer(0)]],constant U& u [[buffer(1)]]){
     V v=data[id];O o;o.world=v.position.xyz;o.position=u.vp*float4(v.position.xyz,1.f);o.normalRough=v.normal;o.colorMetal=v.color;o.emission=v.emission.xyz;return o;
 }
+#if FORGE_METAL_RT
 fragment float4 fs(O in [[stage_in]],constant U& u [[buffer(1)]],primitive_acceleration_structure accel [[buffer(2)]]){
+#else
+fragment float4 fs(O in [[stage_in]],constant U& u [[buffer(1)]]){
+#endif
     if(u.options.x>.5&&in.world.y>u.options.y)discard_fragment();
     float3 n=normalize(in.normalRough.xyz);
     if(length(in.normalRough.xyz)<.1)return float4(in.colorMetal.xyz,1);
@@ -74,7 +83,8 @@ fragment float4 fs(O in [[stage_in]],constant U& u [[buffer(1)]],primitive_accel
         float3 c=in.colorMetal.xyz*(.22+.62*nl+.18*nf)+.05*rim;
         return float4(pow(clamp(c,0.f,1.f),float3(1.f/2.2f)),1);
     }
-    // Instant 3D UV-free Raytraced GGX PBR
+    // Instant 3D UV-free GGX PBR (hardware raytraced shadows + AO when supported; raster fallback otherwise)
+#if FORGE_METAL_RT
     float diag=max(0.3f,u.options.w);
     float bias=diag*1.2e-3f;
     intersector<triangle_data> inter;
@@ -92,6 +102,10 @@ fragment float4 fs(O in [[stage_in]],constant U& u [[buffer(1)]],primitive_accel
         if(inter.intersect(aray,accel).type!=intersection_type::none)occ++;
     }
     float ao=1.f-float(occ)/12.f;
+#else
+    float shadow=1.f;
+    float ao=1.f;
+#endif
     float grain=0.88f+0.24f*n3(in.world*10.f);
     float3 albedo=clamp(in.colorMetal.xyz*grain,0.f,1.f);
     float rough=clamp(in.normalRough.w+(1.f-ao)*.1f,0.06f,1.f);
@@ -118,6 +132,19 @@ fragment float4 fs(O in [[stage_in]],constant U& u [[buffer(1)]],primitive_accel
     return float4(pow(clamp(col,0.f,1.f),float3(1.f/2.2f)),1.f);
 }
 )MSL";
+
+namespace gpu {
+bool supportsRaytracing() {
+    @autoreleasepool {
+        if (const char* env = std::getenv("FORGE_DISABLE_METAL_RAYTRACING");
+            env && env[0] != '\0' && std::string(env) != "0") {
+            return false;
+        }
+        id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+        return device && device.supportsRaytracing;
+    }
+}
+} // namespace gpu
 
 static void png(const fs::path& path, const uint8_t* bytes, int width, int height) {
     auto space = CGColorSpaceCreateDeviceRGB();
@@ -171,25 +198,19 @@ static void text(CGContextRef context, float x, float y, const std::string& s) {
 class Renderer {
     id<MTLDevice> device;
     id<MTLCommandQueue> queue;
-    id<MTLRenderPipelineState> pipeline;
+    id<MTLRenderPipelineState> pipelineRaster;
+    id<MTLRenderPipelineState> pipelineRT;
     id<MTLDepthStencilState> depth;
     id<MTLDepthStencilState> depthXray;
     id<MTLTexture> color, z;
+    bool supportsRT{false};
     int width, height;
 
-  public:
-    std::string gpu;
-    std::vector<uint8_t> pixels;
-    simd_float4x4 matrix;
-    Renderer(int w, int h) : width(w), height(h), pixels(w * h * 4) {
-        device = MTLCreateSystemDefaultDevice();
-        if (!device) {
-            throw std::runtime_error("Metal GPU is unavailable");
-        }
-        gpu = device.name.UTF8String;
-        queue = [device newCommandQueue];
+    id<MTLRenderPipelineState> buildPipeline(bool enableRT) {
         NSError* error = nil;
-        auto lib = [device newLibraryWithSource:source options:nil error:&error];
+        auto* opts = [MTLCompileOptions new];
+        opts.preprocessorMacros = @{@"FORGE_METAL_RT" : enableRT ? @1 : @0};
+        auto lib = [device newLibraryWithSource:source options:opts error:&error];
         if (!lib) {
             throw std::runtime_error(std::string("Forge preview shader: ") +
                                      ((error && error.localizedDescription.UTF8String)
@@ -201,9 +222,28 @@ class Renderer {
         p.fragmentFunction = [lib newFunctionWithName:@"fs"];
         p.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
         p.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
-        pipeline = [device newRenderPipelineStateWithDescriptor:p error:&error];
-        if (!pipeline) {
+        auto pso = [device newRenderPipelineStateWithDescriptor:p error:&error];
+        if (!pso) {
             throw std::runtime_error("Forge preview pipeline failed");
+        }
+        return pso;
+    }
+
+  public:
+    std::string gpu;
+    std::vector<uint8_t> pixels;
+    simd_float4x4 matrix;
+    Renderer(int w, int h) : width(w), height(h), pixels(w * h * 4) {
+        device = MTLCreateSystemDefaultDevice();
+        if (!device) {
+            throw std::runtime_error("Metal GPU is unavailable");
+        }
+        gpu = device.name.UTF8String;
+        supportsRT = gpu::supportsRaytracing();
+        queue = [device newCommandQueue];
+        pipelineRaster = buildPipeline(false);
+        if (supportsRT) {
+            pipelineRT = buildPipeline(true);
         }
         auto d = [MTLDepthStencilDescriptor new];
         d.depthCompareFunction = MTLCompareFunctionLessEqual;
@@ -335,27 +375,31 @@ class Renderer {
         }
 
         auto cmd = [queue commandBuffer];
+        const bool useRT = supportsRT && pbr;
         id<MTLAccelerationStructure> accel = nil;
-        // The raster and ray-tracing passes consume the same triangle soup. Positions
-        // begin each interleaved vertex, so the BVH needs no additional vertex/index copy.
-        const GPUVertex emptyGeometry[3] = {{{0, -1000, 0, 1}, {}, {}},
-                                            {{.01f, -1000, 0, 1}, {}, {}},
-                                            {{0, -1000, .01f, 1}, {}, {}}};
-        auto vertexBuffer =
-            [device newBufferWithBytes:triangles.empty() ? emptyGeometry : triangles.data()
-                                length:std::max<size_t>(3, triangles.size()) * sizeof(GPUVertex)
-                               options:MTLResourceStorageModeShared];
-        auto* gDesc = [MTLAccelerationStructureTriangleGeometryDescriptor descriptor];
-        gDesc.vertexBuffer = vertexBuffer;
-        gDesc.vertexStride = sizeof(GPUVertex);
-        gDesc.vertexFormat = MTLAttributeFormatFloat3;
-        gDesc.triangleCount = std::max<size_t>(1, triangles.size() / 3);
-        gDesc.opaque = YES;
-        auto* aDesc = [MTLPrimitiveAccelerationStructureDescriptor descriptor];
-        aDesc.geometryDescriptors = @[ gDesc ];
-        auto aSizes = [device accelerationStructureSizesWithDescriptor:aDesc];
-        accel = [device newAccelerationStructureWithSize:aSizes.accelerationStructureSize];
-        if (pbr) {
+        id<MTLBuffer> vertexBuffer = nil;
+        if (!triangles.empty() || useRT) {
+            // The raster and ray-tracing passes consume the same triangle soup. Positions
+            // begin each interleaved vertex, so the BVH needs no additional vertex/index copy.
+            const GPUVertex emptyGeometry[3] = {{{0, -1000, 0, 1}, {}, {}},
+                                                {{.01f, -1000, 0, 1}, {}, {}},
+                                                {{0, -1000, .01f, 1}, {}, {}}};
+            vertexBuffer =
+                [device newBufferWithBytes:triangles.empty() ? emptyGeometry : triangles.data()
+                                    length:std::max<size_t>(3, triangles.size()) * sizeof(GPUVertex)
+                                   options:MTLResourceStorageModeShared];
+        }
+        if (useRT) {
+            auto* gDesc = [MTLAccelerationStructureTriangleGeometryDescriptor descriptor];
+            gDesc.vertexBuffer = vertexBuffer;
+            gDesc.vertexStride = sizeof(GPUVertex);
+            gDesc.vertexFormat = MTLAttributeFormatFloat3;
+            gDesc.triangleCount = std::max<size_t>(1, triangles.size() / 3);
+            gDesc.opaque = YES;
+            auto* aDesc = [MTLPrimitiveAccelerationStructureDescriptor descriptor];
+            aDesc.geometryDescriptors = @[ gDesc ];
+            auto aSizes = [device accelerationStructureSizesWithDescriptor:aDesc];
+            accel = [device newAccelerationStructureWithSize:aSizes.accelerationStructureSize];
             auto aScratch =
                 [device newBufferWithLength:std::max<NSUInteger>(1, aSizes.buildScratchBufferSize)
                                     options:MTLResourceStorageModePrivate];
@@ -379,12 +423,16 @@ class Renderer {
         pass.depthAttachment.storeAction = MTLStoreActionDontCare;
         pass.depthAttachment.clearDepth = 1;
         auto encoder = [cmd renderCommandEncoderWithDescriptor:pass];
-        [encoder setRenderPipelineState:pipeline];
+        [encoder setRenderPipelineState:(useRT ? pipelineRT : pipelineRaster)];
         [encoder setDepthStencilState:depth];
         [encoder setVertexBytes:&u length:sizeof(u) atIndex:1];
         [encoder setFragmentBytes:&u length:sizeof(u) atIndex:1];
-        [encoder useResource:vertexBuffer usage:MTLResourceUsageRead stages:MTLRenderStageFragment];
-        [encoder setFragmentAccelerationStructure:accel atBufferIndex:2];
+        if (useRT) {
+            [encoder useResource:vertexBuffer
+                           usage:MTLResourceUsageRead
+                          stages:MTLRenderStageFragment];
+            [encoder setFragmentAccelerationStructure:accel atBufferIndex:2];
+        }
         if (!triangles.empty()) {
             [encoder setVertexBuffer:vertexBuffer offset:0 atIndex:0];
             if (wire) {

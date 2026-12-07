@@ -21,6 +21,9 @@ namespace {
 
 using namespace remesh;
 double r3(double v) { return std::round(v * 1000.0) / 1000.0; }
+constexpr std::pair<uint32_t, uint32_t> edgeKey(uint32_t a, uint32_t b) {
+    return a < b ? std::pair<uint32_t, uint32_t>{a, b} : std::pair<uint32_t, uint32_t>{b, a};
+}
 
 struct Pair {
     Vec3 a, b;
@@ -876,11 +879,11 @@ J fieldRemeshOnce(ForgeMesh& mesh, const DensityRemeshOptions& o, const std::str
             if (m != 4 && m != 6 && m != 8) continue;
             // outline: A from the shared edge's far end around to its near end, then B's other corners
             size_t ka = 0;
-            while (!(std::minmax(A[ka], A[(ka + 1) % A.size()]) == e)) ++ka;
+            while (edgeKey(A[ka], A[(ka + 1) % A.size()]) != e) ++ka;
             std::vector<uint32_t> poly;
             for (size_t k = 0; k < A.size(); ++k) poly.push_back(A[(ka + 1 + k) % A.size()]); // A[ka+1] ... A[ka]
             size_t kb = 0;
-            while (!(std::minmax(B[kb], B[(kb + 1) % B.size()]) == e)) ++kb;
+            while (edgeKey(B[kb], B[(kb + 1) % B.size()]) != e) ++kb;
             for (size_t k = 2; k < B.size(); ++k) poly.push_back(B[(kb + k) % B.size()]);
             std::vector<uint32_t> u = poly;
             std::sort(u.begin(), u.end());
@@ -953,11 +956,11 @@ J fieldRemeshOnce(ForgeMesh& mesh, const DensityRemeshOptions& o, const std::str
         auto outline = [&](uint32_t fa, uint32_t fb, std::pair<uint32_t, uint32_t> e) { // union of two faces
             const auto &A = F[fa], &B = F[fb];
             size_t ka = 0;
-            while (std::minmax(A[ka], A[(ka + 1) % A.size()]) != e) ++ka;
+            while (edgeKey(A[ka], A[(ka + 1) % A.size()]) != e) ++ka;
             std::vector<uint32_t> poly;
             for (size_t k = 0; k < A.size(); ++k) poly.push_back(A[(ka + 1 + k) % A.size()]);
             size_t kb = 0;
-            while (std::minmax(B[kb], B[(kb + 1) % B.size()]) != e) ++kb;
+            while (edgeKey(B[kb], B[(kb + 1) % B.size()]) != e) ++kb;
             for (size_t k = 2; k < B.size(); ++k) poly.push_back(B[(kb + k) % B.size()]);
             return poly;
         };
@@ -1040,7 +1043,7 @@ J fieldRemeshOnce(ForgeMesh& mesh, const DensityRemeshOptions& o, const std::str
                 }
                 // the new triangle must hold edge eQN; two ways to cut the pentagon so it does
                 size_t ke = 0;
-                while (ke < 5 && std::minmax(poly[ke], poly[(ke + 1) % 5]) != eQN) ++ke;
+                while (ke < 5 && edgeKey(poly[ke], poly[(ke + 1) % 5]) != eQN) ++ke;
                 if (ke == 5) {
                     ++why["edge_not_on_outline"];
                     ok = false;

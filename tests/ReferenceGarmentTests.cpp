@@ -1,4 +1,7 @@
 #include "forge/GLB.hpp"
+#ifdef __APPLE__
+#include "forge/Preview.hpp"
+#endif
 #include "forge/Recipe.hpp"
 #include "forge/ReferenceGarment.hpp"
 #include <cassert>
@@ -128,8 +131,27 @@ int main(int argc, char** argv) {
           "Detached belt accessory component must be 100% preserved");
     check(gRep.at("panel_count").get<size_t>() == 2, "Two independent panels built");
 
-    // 4. Test Metal gray-clay parallax & 40-deg knee-lift articulation gate
+    // 4. Test declarative .forge garment_panels(...) operator (non-RT; runs on all GPUs)
+    const fs::path recipePath = work / "banner_curtain.forge";
+    {
+        std::ofstream out(recipePath);
+        out << "asset banner_curtain {\n"
+            << "    frame = transform(box([0.52m, 0.50m, 0.20m]), translation: [0m, 0.72m, 0m])\n"
+            << "    draped = garment_panels(frame, guides: \"garment_guide.json\", material: \"linen\")\n"
+            << "    show draped\n"
+            << "}\n";
+    }
+    const auto built = forge::buildRecipe(recipePath.string());
+    check(built.report.at("spatial_pass").get<bool>(), "Declarative garment_panels spatial_pass");
+
+    // 5. Test Metal gray-clay parallax & 40-deg knee-lift articulation gate (hardware RT)
 #ifdef __APPLE__
+    if (!forge::gpu::supportsRaytracing()) {
+        std::cout << "SKIP: reference_garment_and_knee_lift_contract non-RT panel, underbody, "
+                     "fray, and declarative recipe contracts passed; Metal hardware ray tracing "
+                     "unavailable for renderGarmentArticulationCheck\n";
+        return 77;
+    }
     forge::GarmentCheckOptions copts;
     copts.glbPath = dressedGlb.string();
     copts.beforeGlbPath = rawGlb.string();
@@ -160,19 +182,6 @@ int main(int argc, char** argv) {
     check(fs::exists(copts.outVideoPath) && fs::file_size(copts.outVideoPath) > 4000,
           "Gray-clay articulation MP4 must be written");
 #endif
-
-    // 5. Test declarative .forge garment_panels(...) operator
-    const fs::path recipePath = work / "banner_curtain.forge";
-    {
-        std::ofstream out(recipePath);
-        out << "asset banner_curtain {\n"
-            << "    frame = transform(box([0.52m, 0.50m, 0.20m]), translation: [0m, 0.72m, 0m])\n"
-            << "    draped = garment_panels(frame, guides: \"garment_guide.json\", material: \"linen\")\n"
-            << "    show draped\n"
-            << "}\n";
-    }
-    const auto built = forge::buildRecipe(recipePath.string());
-    check(built.report.at("spatial_pass").get<bool>(), "Declarative garment_panels spatial_pass");
 
     std::cout << "ReferenceGarmentTests: all contracts passed!\n";
     return 0;

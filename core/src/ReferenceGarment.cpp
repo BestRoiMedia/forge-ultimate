@@ -48,6 +48,10 @@ Vec3 norm3(Vec3 a, Vec3 fallback = {0.0, 0.0, 1.0}) {
     return l > 1e-12 ? mul3(a, 1.0 / l) : fallback;
 }
 
+constexpr std::pair<uint32_t, uint32_t> edgeKey(uint32_t a, uint32_t b) {
+    return a < b ? std::pair<uint32_t, uint32_t>{a, b} : std::pair<uint32_t, uint32_t>{b, a};
+}
+
 double quinticStep(double t) {
     t = std::clamp(t, 0.0, 1.0);
     return t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
@@ -415,7 +419,7 @@ PanelPlanarMesh triangulatePanelPolygon2D(const std::vector<Pt2>& rawPolyPx,
                 bool found0 = false, found1 = false;
                 for (int e = 0; e < 3; ++e) {
                     const uint32_t a = tris[t0][size_t(e)], b = tris[t0][size_t((e + 1) % 3)];
-                    if (std::minmax(a, b) == key) {
+                    if (edgeKey(a, b) == key) {
                         u = a;
                         v = b;
                         c = tris[t0][size_t((e + 2) % 3)];

@@ -12,6 +12,10 @@
 #include "forge/blender/ScatterAndSdfOps.hpp"
 #include "forge/blender/SceneIOFormats.hpp"
 #include "GlbEdit.hpp"
+#include "PathTraceBackend.hpp"
+#ifdef __APPLE__
+#include "forge/Preview.hpp"
+#endif
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -73,6 +77,13 @@ int runCli(const std::vector<std::string>& args) {
     auto rc = blenderCliCommand(int(argv.size()), argv.data());
     requireTrue(rc.has_value(), "CLI verb not recognized: " + args[1]);
     return *rc;
+}
+
+bool pathTraceGpuAvailable() {
+#ifdef __APPLE__
+    if (!forge::gpu::supportsRaytracing()) return false;
+#endif
+    return forge::blender::pt::available();
 }
 
 } // namespace
@@ -267,7 +278,28 @@ int main(int argc, char** argv) {
     }
 
     // -------------------------------------------------------------------------
-    // 4. Card 4: `render --path-trace` + OpenEXR (16/32-bit) + Noise Convergence
+    // 4. Non-RT session scatter check (runs on all GPUs)
+    // -------------------------------------------------------------------------
+    {
+        const auto sres = blenderSessionCommand({
+            {"cmd", "scatter"},
+            {"in", plateGlb.string()},
+            {"out", (work / "session_scatter.glb").string()},
+            {"proto", studGlb.string()},
+            {"spacing_mm", 40.0},
+        });
+        requireTrue(sres.has_value() && sres->value("ok", false), "session scatter failed");
+    }
+
+    if (!pathTraceGpuAvailable()) {
+        std::cout << "SKIP: blender_phase5_contract non-RT contracts (scatter, sdf, "
+                     "FBX/USDA/SVG/OBJ/PLY/STL, session scatter) passed; hardware ray tracing "
+                     "unavailable for Card 4 path-trace + EXR checks\n";
+        return 77;
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. Card 4: `render --path-trace` + OpenEXR (16/32-bit) + Noise Convergence
     // -------------------------------------------------------------------------
     {
         PathTraceOptions rLow;
@@ -312,18 +344,9 @@ int main(int argc, char** argv) {
     }
 
     // -------------------------------------------------------------------------
-    // 5. Session verbs, CLI exit-code-2 gate, and `.forge` recipe + `require` checks
+    // 6. CLI exit-code-2 render gate and `.forge` recipe + `require` checks
     // -------------------------------------------------------------------------
     {
-        const auto sres = blenderSessionCommand({
-            {"cmd", "scatter"},
-            {"in", plateGlb.string()},
-            {"out", (work / "session_scatter.glb").string()},
-            {"proto", studGlb.string()},
-            {"spacing_mm", 40.0},
-        });
-        requireTrue(sres.has_value() && sres->value("ok", false), "session scatter failed");
-
         // CLI exit-code-2 gate check (must keep existing output untouched!)
         const fs::path guardedPng = work / "guarded_render.png";
         {

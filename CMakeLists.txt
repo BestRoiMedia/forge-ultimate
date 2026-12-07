@@ -531,13 +531,16 @@ if(PROJECT_IS_TOP_LEVEL)
 
   if(APPLE OR FORGE_CUDA)
     forge_add_test(forge_blender_phase5_tests tests/BlenderPhase5Tests.cpp blender_phase5_contract "${CMAKE_CURRENT_BINARY_DIR}/blender-phase5-contract")
+    set_tests_properties(blender_phase5_contract PROPERTIES SKIP_RETURN_CODE 77 LABELS "gpu_rt")
   endif()
 
   if(APPLE)
     forge_add_test(forge_reference_decompose_tests tests/ReferenceDecomposeTests.cpp reference_decompose_contract "${CMAKE_CURRENT_BINARY_DIR}/reference-decompose-contract")
     forge_add_test(forge_reference_tracer_tests tests/ReferenceTracerTests.cpp reference_tracer_v2_contract "${CMAKE_CURRENT_BINARY_DIR}/reference-tracer-contract")
     forge_add_test(forge_reference_relief_tests tests/ReferenceReliefTests.cpp reference_relief_and_light_sweep_contract "${CMAKE_CURRENT_BINARY_DIR}/reference-relief-contract")
+    set_tests_properties(reference_relief_and_light_sweep_contract PROPERTIES SKIP_RETURN_CODE 77 LABELS "gpu_rt")
     forge_add_test(forge_reference_garment_tests tests/ReferenceGarmentTests.cpp reference_garment_and_knee_lift_contract "${CMAKE_CURRENT_BINARY_DIR}/reference-garment-contract")
+    set_tests_properties(reference_garment_and_knee_lift_contract PROPERTIES SKIP_RETURN_CODE 77 LABELS "gpu_rt")
     forge_add_test(forge_anatomy_gate_tests tests/AnatomyGateTests.cpp anatomy_math_gates_g0_g5)
     forge_add_test(forge_reference_volume_tests tests/ReferenceVolumeTests.cpp reference_volume_and_hinge_contract "${CMAKE_CURRENT_BINARY_DIR}/reference-contract")
 
@@ -546,6 +549,7 @@ if(PROJECT_IS_TOP_LEVEL)
     target_compile_options(forge_preview_tests PRIVATE -fobjc-arc -Wno-deprecated-declarations)
     target_link_libraries(forge_preview_tests PRIVATE forge_engine)
     add_test(NAME native_gpu_video_contract COMMAND forge_preview_tests)
+    set_tests_properties(native_gpu_video_contract PROPERTIES SKIP_RETURN_CODE 77 LABELS "gpu_rt")
 
     add_executable(forge_anatomy_gpu_tests tests/AnatomyGPUTests.mm)
     set_target_properties(forge_anatomy_gpu_tests PROPERTIES OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED YES)
@@ -559,5 +563,9 @@ if(PROJECT_IS_TOP_LEVEL)
     add_test(NAME sculpt_and_bake_cli_contract COMMAND ${CMAKE_COMMAND}
       "-DFORGE=$<TARGET_FILE:forge>" "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/sculpt-bake-contract"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/SculptBakeCLI.cmake")
+    set_tests_properties(sculpt_and_bake_cli_contract PROPERTIES
+      SKIP_RETURN_CODE 77
+      SKIP_REGULAR_EXPRESSION "SKIP: Metal hardware raytracing unavailable"
+      LABELS "gpu_rt")
   endif()
 endif()

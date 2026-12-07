@@ -2,6 +2,9 @@
 #include "forge/Recipe.hpp"
 #include <functional>
 namespace forge {
+namespace gpu {
+bool supportsRaytracing();
+}
 nlohmann::json inspectVisual(const RecipeResult& result, const std::string& directory,
                              const std::vector<std::string>& modes = {});
 nlohmann::json capturePreview(const RecipeResult& result, const std::string& path, int frames,
