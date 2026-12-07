@@ -1,0 +1,29 @@
+// Forge Native-Parity Dual Quaternion Skinning kernel for Unreal Engine 5 Optimus Deformer Graph
+float4 ForgeUE_QMul(float4 a, float4 b) {
+    return float4(a.w*b.x + a.x*b.w + a.y*b.z - a.z*b.y,
+                  a.w*b.y - a.x*b.z + a.y*b.w + a.z*b.x,
+                  a.w*b.z + a.x*b.y - a.y*b.x + a.z*b.w,
+                  a.w*b.w - a.x*b.x - a.y*b.y - a.z*b.z);
+}
+float3 ForgeUE_QRot(float4 q, float3 v) {
+    float3 t = 2.0 * cross(q.xyz, v);
+    return v + q.w * t + cross(q.xyz, t);
+}
+void ForgeUE_DQS_Evaluate(float3 RestPos, float3 RestNrm, uint4 BoneIds, float4 Weights,
+                          Buffer<float4> BoneReal, Buffer<float4> BoneDual,
+                          out float3 OutPos, out float3 OutNrm) {
+    float4 r0 = BoneReal[BoneIds.x], d0 = BoneDual[BoneIds.x];
+    float4 br = r0 * Weights.x, bd = d0 * Weights.x;
+    for (int k = 1; k < 4; ++k) {
+        float wk = Weights[k]; if (wk <= 1e-6) continue;
+        float4 rk = BoneReal[BoneIds[k]], dk = BoneDual[BoneIds[k]];
+        float sgn = dot(rk, r0) < 0.0 ? -1.0 : 1.0;
+        br += (sgn * wk) * rk; bd += (sgn * wk) * dk;
+    }
+    float invL = rsqrt(max(dot(br, br), 1e-12));
+    float4 qr = br * invL, qd = bd * invL;
+    qd -= dot(qr, qd) * qr;
+    float4 qt = ForgeUE_QMul(qd, float4(-qr.xyz, qr.w));
+    OutPos = ForgeUE_QRot(qr, RestPos) + 2.0 * qt.xyz;
+    OutNrm = normalize(ForgeUE_QRot(qr, RestNrm));
+}

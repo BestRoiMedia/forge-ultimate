@@ -1,0 +1,62 @@
+FANA_RECIPE 0.1;
+
+# Milestone G4 & G6 Held-Out Pose: Dynamic Iaijutsu Lunge + Coupled TMJ Open Jaw + Humanoid Garments
+subject humanoid_lunge {
+    registry "registry.fana";
+    references "references.tsv";
+    stature 1.75m;
+    shoulder_breadth 43cm;
+    waist_width 27.5cm;
+    muscularity 0.68;
+    jaw_open 18deg;
+}
+
+preserve [head.identity, eye.canthi, cavity.oral_seam, ear.attachments];
+
+solve {
+    hold_out "three-quarter";
+}
+
+pose preset "iaijutsu_lunge";
+
+fit_garment kosode_gi {
+    pattern "kimono_gi";
+    ease 14mm;
+    thickness 2.2mm;
+    clearance 3.0mm;
+}
+
+fit_garment bushi_hakama {
+    pattern "hakama";
+    ease 18mm;
+    thickness 2.4mm;
+    clearance 3.0mm;
+}
+
+fit_garment kaku_obi {
+    pattern "obi";
+    ease 12mm;
+    thickness 3.2mm;
+    clearance 3.5mm;
+}
+
+fit_garment urushi_sode {
+    pattern "sode_armor";
+    ease 10mm;
+    thickness 4.0mm;
+    clearance 4.0mm;
+}
+
+assert polygon_count() == 0;
+assert digit_count() == 20;
+assert nail_count() == 20;
+assert grounding_error() <= 0.5mm;
+assert muscle_volume_error() <= 0.005;
+assert cloth_body_clearance() >= 2.0mm;
+
+inspect {
+    views [front, left_profile, three_quarter, back, top];
+    modes [beauty, clay, regions];
+    crops [mouth_jaw, hand_L, foot_L];
+    out "out/humanoid_held_out_lunge_g6";
+}

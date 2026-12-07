@@ -1,0 +1,51 @@
+FANA_RECIPE 0.1;
+
+# Milestone G2: Identity-Controlled Humanoid Head (Polygon-Free Continuous Charts, Cavities & Spherical Lids)
+subject humanoid_head {
+    registry "registry.fana";
+    references "references.tsv";
+    mode "head_only";
+    jaw_width 118mm;
+    cranial_width 156mm;
+    brow_projection 6.8mm;
+    nasal_projection 29mm;
+    absent [tooth.upper.L.8, tooth.upper.R.8, tooth.lower.L.8, tooth.lower.R.8];
+}
+
+preserve [head.identity, eye.canthi, cavity.oral_seam, ear.attachments];
+
+# Fit camera & cranial/jaw/neck envelopes on 8 views while strictly holding out three-quarter!
+solve {
+    hold_out "three-quarter";
+    views [front, side, back, under-chin, eyes, nose-lips, mouth-jaw, ear];
+    parameters [cranial_width, bigonial_jaw_width, cranial_length, neck_radius];
+}
+
+measure lid_err lid_globe_clearance();
+measure canthus_err canthus_gap();
+measure blink_err blink_seal();
+measure heldout_iou held_out_iou();
+measure tris polygon_count();
+
+assert polygon_count() == 0;
+assert lid_globe_clearance() <= 0.5mm;
+assert canthus_gap() <= 0.2mm;
+assert blink_seal() <= 0.2mm;
+assert held_out_iou() >= 0.78;
+
+inspect {
+    views [front, left_profile, three_quarter, back, top, under_jaw];
+    modes [clay, normal, regions, uncertainty];
+    crops [eyes, nose_lips, mouth_jaw, ear_L];
+    out "out/humanoid_head_g2";
+}
+
+capture {
+    sequence "head_turntable_blink_jaw";
+    duration 2.5s;
+    sim_dt 8.333ms;
+    fps 24;
+    width 512;
+    height 512;
+    out "out/humanoid_head_g2/head_turntable_blink_jaw.mp4";
+}

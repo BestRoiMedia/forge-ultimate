@@ -1,0 +1,27 @@
+# Build outputs
+build/
+build-*/
+out/
+CMakeUserPresets.json
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Python caches (training / benchmarks)
+__pycache__/
+*.pyc
+.venv/
+
+# Runtime model caches & derived fp16 caches (never commit)
+*.forge-f16
+.forge-cache/
+
+# External evaluation datasets & temporary outputs
+datasets/
+*.tmp
+*.staged.*

@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 380" role="img" aria-label="Forge Ultimate — Zero-Python C++20 / Metal / CUDA 3D Character Engine">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#050810"/>
+      <stop offset="55%" stop-color="#0a1224"/>
+      <stop offset="100%" stop-color="#070c18"/>
+    </linearGradient>
+    <radialGradient id="glowBlue" cx="76%" cy="38%" r="48%">
+      <stop offset="0%" stop-color="#0759f5" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#0759f5" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowAmber" cx="18%" cy="85%" r="36%">
+      <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#3b82f6" stroke-opacity="0.09" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1280" height="380" rx="14" fill="url(#bg)"/>
+  <rect width="1280" height="380" rx="14" fill="url(#grid)"/>
+  <rect width="1280" height="380" rx="14" fill="url(#glowBlue)"/>
+  <rect width="1280" height="380" rx="14" fill="url(#glowAmber)"/>
+  <rect x="1" y="1" width="1278" height="378" rx="13" fill="none" stroke="#3b82f6" stroke-opacity="0.32" stroke-width="1.5"/>
+
+  <!-- Top Status Pills -->
+  <rect x="56" y="42" width="244" height="28" rx="4" fill="#10b981" fill-opacity="0.14" stroke="#10b981" stroke-opacity="0.5"/>
+  <circle cx="72" cy="56" r="4" fill="#34d399"/>
+  <text x="86" y="60" fill="#a7f3d0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" letter-spacing="1.1">OPEN SOURCE · APACHE-2.0</text>
+
+  <rect x="314" y="42" width="308" height="28" rx="4" fill="#f59e0b" fill-opacity="0.12" stroke="#f59e0b" stroke-opacity="0.45"/>
+  <text x="330" y="60" fill="#fde68a" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" letter-spacing="1.0">C++20 · METAL &amp; CUDA · 0 PYTHON</text>
+
+  <!-- Giant Display Wordmark -->
+  <text x="54" y="164" fill="#ffffff" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="82" font-weight="800" letter-spacing="-3.2">FORGE <tspan fill="#3b82f6">ULTIMATE.</tspan></text>
+  <text x="58" y="206" fill="#cbd5e1" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif" font-size="18.5" font-weight="500">Zero-Python Native 3D Character Compiler — Segmentation · Auto-Rig · ForgeNeDO Cloth · UE 5.8 / Unity</text>
+
+  <!-- Verified Engineering Proof Strip -->
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace">
+    <rect x="56" y="246" width="186" height="84" rx="8" fill="#0e1628" stroke="#3b82f6" stroke-opacity="0.32"/>
+    <text x="74" y="274" fill="#93c5fd" font-size="10.5" font-weight="700" letter-spacing="1">SURFACE INTEGRITY</text>
+    <text x="74" y="304" fill="#ffffff" font-size="24" font-weight="800">60 / 60</text>
+    <text x="74" y="320" fill="#94a3b8" font-size="10.5">0 new holes · Clean+Messy</text>
+
+    <rect x="258" y="246" width="206" height="84" rx="8" fill="#0e1628" stroke="#06b6d4" stroke-opacity="0.42"/>
+    <text x="276" y="274" fill="#67e8f9" font-size="10.5" font-weight="700" letter-spacing="1">FORGENEDO GNN CLOTH</text>
+    <text x="276" y="304" fill="#ffffff" font-size="24" font-weight="800">409 KB</text>
+    <text x="276" y="320" fill="#94a3b8" font-size="10.5">101K params · 99.86% pen-free</text>
+
+    <rect x="480" y="246" width="198" height="84" rx="8" fill="#0e1628" stroke="#f59e0b" stroke-opacity="0.42"/>
+    <text x="498" y="274" fill="#fde68a" font-size="10.5" font-weight="700" letter-spacing="1">LIVE ENGINE IMPORT</text>
+    <text x="498" y="304" fill="#ffffff" font-size="24" font-weight="800">UE 5.8</text>
+    <text x="498" y="320" fill="#94a3b8" font-size="10.5">77 assets · DXC SM6 0 err</text>
+
+    <rect x="694" y="246" width="190" height="84" rx="8" fill="#0e1628" stroke="#10b981" stroke-opacity="0.42"/>
+    <text x="712" y="274" fill="#6ee7b7" font-size="10.5" font-weight="700" letter-spacing="1">CTEST LOCKSTEP</text>
+    <text x="712" y="304" fill="#ffffff" font-size="24" font-weight="800">80 / 80</text>
+    <text x="712" y="320" fill="#94a3b8" font-size="10.5">45 macOS · 35 Windows</text>
+  </g>
+
+  <!-- Right Wireframe Geometric Rig Emblem -->
+  <g transform="translate(1108, 190)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <circle r="118" stroke="#3b82f6" stroke-opacity="0.24" stroke-width="1.5" stroke-dasharray="6 6"/>
+    <circle r="86" stroke="#f59e0b" stroke-opacity="0.32" stroke-width="1.2"/>
+    <polygon points="0,-102 88,-51 88,51 0,102 -88,51 -88,-51" stroke="#38bdf8" stroke-opacity="0.7" stroke-width="1.8"/>
+    <polygon points="0,-64 55,-32 55,32 0,64 -55,32 -55,-32" stroke="#06b6d4" stroke-opacity="0.9" stroke-width="1.6"/>
+    <line x1="0" y1="-102" x2="0" y2="102" stroke="#3b82f6" stroke-opacity="0.45" stroke-width="1.2"/>
+    <line x1="-88" y1="-51" x2="88" y2="51" stroke="#3b82f6" stroke-opacity="0.45" stroke-width="1.2"/>
+    <line x1="88" y1="-51" x2="-88" y2="51" stroke="#3b82f6" stroke-opacity="0.45" stroke-width="1.2"/>
+    <circle cx="0" cy="-64" r="5" fill="#fbbf24"/>
+    <circle cx="55" cy="-32" r="5" fill="#06b6d4"/>
+    <circle cx="-55" cy="-32" r="5" fill="#06b6d4"/>
+    <circle cx="0" cy="0" r="6" fill="#3b82f6"/>
+    <circle cx="55" cy="32" r="5" fill="#f43f5e"/>
+    <circle cx="-55" cy="32" r="5" fill="#f43f5e"/>
+    <circle cx="0" cy="64" r="5" fill="#e879f9"/>
+  </g>
+</svg>

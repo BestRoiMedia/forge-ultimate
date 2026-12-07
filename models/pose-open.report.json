@@ -1,0 +1,64 @@
+{
+ "trained_on": [
+  "cmu",
+  "style100"
+ ],
+ "frames_train": 931137,
+ "frames_val": 81366,
+ "clips": 3356,
+ "epochs": 60,
+ "seconds": 71,
+ "leg_cm": 85.0,
+ "final_loss": 0.016580394403845594,
+ "val": {
+  "mean_pose_baseline": {
+   "all_cm": 15.9,
+   "unknown_cm": 15.78,
+   "known_cm": 18.21,
+   "unknown_cm_cmu": 17.66,
+   "unknown_cm_style100": 13.59
+  },
+  "feet": {
+   "all_cm": 9.66,
+   "unknown_cm": 10.7,
+   "known_cm": 0.36,
+   "unknown_cm_cmu": 11.56,
+   "unknown_cm_style100": 9.69
+  },
+  "feet_hands": {
+   "all_cm": 4.7,
+   "unknown_cm": 5.73,
+   "known_cm": 0.58,
+   "unknown_cm_cmu": 6.18,
+   "unknown_cm_style100": 5.2
+  },
+  "feet_hands_head": {
+   "all_cm": 2.76,
+   "unknown_cm": 3.47,
+   "known_cm": 0.61,
+   "unknown_cm_cmu": 4.16,
+   "unknown_cm_style100": 2.67
+  },
+  "feet_pelvis": {
+   "all_cm": 7.07,
+   "unknown_cm": 8.24,
+   "known_cm": 0.42,
+   "unknown_cm_cmu": 8.45,
+   "unknown_cm_style100": 8.01
+  },
+  "hands": {
+   "all_cm": 10.21,
+   "unknown_cm": 11.29,
+   "known_cm": 0.46,
+   "unknown_cm_cmu": 12.13,
+   "unknown_cm_style100": 10.31
+  },
+  "all_effectors": {
+   "all_cm": 2.09,
+   "unknown_cm": 2.73,
+   "known_cm": 0.6,
+   "unknown_cm_cmu": 3.31,
+   "unknown_cm_style100": 2.05
+  }
+ }
+}

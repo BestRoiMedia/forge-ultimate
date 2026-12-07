@@ -1,0 +1,52 @@
+FANA_RECIPE 0.1;
+
+# Agent Transaction Example (SPEC.txt Section 9):
+# Widen mandibular angles by +8mm (118mm -> 126mm) & adjust stature to 1.80m while preserving
+# orbital landmarks, interpupillary distance, nasal projection, lip seam & ear attachments,
+# automatically refitting collar/obi sockets and verifying all clearance assertions!
+subject humanoid_warrior {
+    registry "registry.fana";
+    references "references.tsv";
+    stature 1.80m;
+    shoulder_breadth 45cm;
+    waist_width 28.5cm;
+    muscularity 0.70;
+    jaw_width 126mm;
+}
+
+preserve [head.identity, eye.canthi, cavity.oral_seam, ear.attachments];
+
+solve {
+    hold_out "three-quarter";
+}
+
+construct mandible_widen {
+    delta_bigonial 8mm;
+}
+
+pose preset "chudan_guard";
+
+fit_garment kosode_gi {
+    pattern "kimono_gi";
+    ease 14mm;
+    thickness 2.2mm;
+    clearance 3.0mm;
+}
+
+fit_garment bushi_hakama {
+    pattern "hakama";
+    ease 18mm;
+    thickness 2.4mm;
+    clearance 3.0mm;
+}
+
+fit_garment kaku_obi {
+    pattern "obi";
+    ease 12mm;
+    thickness 3.2mm;
+    clearance 3.5mm;
+}
+
+assert polygon_count() == 0;
+assert lid_globe_clearance() <= 0.5mm;
+assert cloth_body_clearance() >= 2.0mm;

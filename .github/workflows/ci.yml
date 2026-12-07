@@ -1,0 +1,48 @@
+name: Forge Ultimate CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            name: macOS Apple Silicon (Metal)
+            cmake_args: "-DCMAKE_BUILD_TYPE=Release"
+            ctest_args: "--output-on-failure -j 4"
+          - os: windows-2022
+            name: Windows x64 (MSVC)
+            cmake_args: "-G Ninja -DCMAKE_BUILD_TYPE=Release -DFORGE_OPTIX=OFF"
+            ctest_args: "--output-on-failure -C Release -j 4"
+          - os: ubuntu-24.04
+            name: Linux x64 (GCC)
+            cmake_args: "-DCMAKE_BUILD_TYPE=Release -DFORGE_OPTIX=OFF"
+            ctest_args: "--output-on-failure -j 4"
+
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux deps
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build libcurl4-openssl-dev zlib1g-dev
+
+      - name: Setup MSVC
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Configure
+        run: cmake -B build ${{ matrix.cmake_args }}
+
+      - name: Build
+        run: cmake --build build --config Release -j 4
+
+      - name: Run CTest
+        run: ctest --test-dir build ${{ matrix.ctest_args }}

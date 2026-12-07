@@ -1,0 +1,23 @@
+family	mathematical_output	required_bindings	validation
+bone_volume	closed_loft_and_articular_charts	center_curve; transported_frames; section_reference_radius; section_coefficients; caps; rigid_bind; landmarks; cortical_thickness; presence	closed_oriented_boundary; positive_sections; rigid_length; bounded_distance
+organ_volume	multi_chart_closed_volume	lobed_chart_graph; local_frame; dimensions; attachments; compliance; presence	closed_boundary; no_silent_physiology_claim; overlap_policy
+skin_chart	trimmed_bicubic_patch	control_lattice; knot_vectors; trim_loops; seam_maps; thickness; sliding_constraints; parent_drivers	G0_G1_seams; no_folds; preserved_apertures; bounds
+surface_patch	trimmed_bicubic_patch	control_lattice; trims; thickness; attachment; material_coordinates	orientation; seam_error; bounded_projection
+cavity	oriented_negative_tissue_domain	rim_curve; interior_charts; depth_extent; adjacency; presence	open_aperture_preserved; tissue_closedness; collision_sign
+layer_shell	finite_thickness_offset_domain	parent_surface; layer_thickness; variation_chart; material; contact_order	positive_thickness; no_layer_inversion; distance_validity
+eye_layer	sphere_cap_annulus_or_optical_aperture	globe_frame; radius_or_axes; role; cap_shape; aperture; optical_material	role_correct; noninterpenetration; orientation; attachment
+eyelid_band	curved_band_on_globe	upper_lower_curves; canthus_anchors; thickness; globe_ref; contact_curve; blink_parameter	canthus_shared; globe_contact; blink_seal; no_lid_inversion
+ear_patch	trimmed_relief_chart	root_attachment; helix_rim; antihelix_branches; concha_boundary; canal; thickness	relief_not_flat_sticker; posterior_attachment; open_concha; bounded_trim
+muscle_bundle	deformable_fascicle_sweep	origin_patch; insertion_patch; centerline; section_area; rest_volume; tendon_refs; fiber_direction; activation; constitutive_law	bound_attachment; positive_Jacobian; measured_volume_error; routing
+joint_constraint	residual_and_Jacobian	parent_child_frames; articular_surfaces; DOFs; coupling; limits; compliance; physical_owner	valid_SE3; range_and_surface_contact; no_duplicate_owner
+tension_constraint	tension_only_residual	attachment_pair; slack_length; strain_curve; routing; physical_owner	no_compressive_force; strain_and_attachment_errors
+cartilage_layer	compliant_surface_shell	articular_parent; thickness_field; constitutive_law; contact_surfaces	positive_thickness; coherent_contact; no_bone_penetration
+routed_tendon	constrained_swept_curve	origin_insertion; pulley_surfaces; sheath_clearance; rest_length; section; friction	tension_path; no_bone_intersection; attachment; strain
+routing_surface	contact_patch_and_path_constraints	parent_chart; contact_domain; allowed_sliding; wrap_direction; thickness	orientation; route_continuity; contact_clearance
+branching_tube	bounded_branch_sweep	centerline_tree; radii; junctions; parent_binding; LOD; presence	positive_radii; branch_continuity; bounded_count; no_physiology_claim
+nail_plate	curved_thin_plate	bed_chart; proximal_fold; free_edge; thickness; attachment	bed_contact; positive_thickness; free_edge_clearance
+tooth_layer	nested_crown_root_volumes	socket; crown_root_shapes; enamel_dentin_thickness; eruption; presence	rigid_attachment; layer_order; jaw_contact; absence_explicit
+bounded_detail	band_limited_chart_displacement_or_material	chart_ref; amplitude; frequency; gradient_bound; channels; provenance	no_fold; no_identity_erasure; color_not_shape
+strand_field	follicle_anchored_elastic_rods	follicle_density; growth_frame; curves; radius; seed; elastic_parameters; LOD	anchored_roots; bounded_count; no_helmet_solid
+attachment_socket	oriented_chart_frame	parent_feature; chart_parameter; contact_normal; tangent; sliding_DOF; semantic_role	resolved_parent; normalized_basis; contact_error
+garment_shell	sewn_material_charts_with_drape	patterns; seams; ease; grain; thickness; material; sockets; collision_layers; solver_state	rest_pattern_preserved; cloth_contact; layer_clearance; pose_regression
