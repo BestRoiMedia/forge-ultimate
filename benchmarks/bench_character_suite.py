@@ -9,8 +9,29 @@ Evaluates `forge-ultimate` across either:
 All input rigs/skins are stripped prior to evaluation so `auto-rig-refine` operates on raw
 unrigged geometry. Requires only Python 3.9+ standard library (optional Pillow for grid renders).
 """
-import argparse, json, math, os, random, statistics, struct, subprocess, time
+import argparse, json, math, os, random, shutil, statistics, struct, subprocess, time
 from pathlib import Path
+
+
+def run_gltf_validator(validator_bin, glb_path):
+    """Run official Khronos gltf_validator on a .glb file if available."""
+    if not validator_bin or not os.path.exists(glb_path):
+        return None
+    try:
+        p = subprocess.run([validator_bin, "-o", str(glb_path)],
+                           capture_output=True, text=True, timeout=60)
+        rep = json.loads(p.stdout)
+        issues = rep.get("issues", {})
+        num_err = int(issues.get("numErrors", 0))
+        num_warn = int(issues.get("numWarnings", 0))
+        return {
+            "valid": (p.returncode == 0 and num_err == 0),
+            "errors": num_err,
+            "warnings": num_warn,
+            "version": rep.get("validatorVersion", ""),
+        }
+    except Exception as ex:
+        return {"valid": False, "errors": -1, "warnings": 0, "error": str(ex)}
 
 
 def read_glb_json(path):
@@ -61,7 +82,13 @@ def main():
     ap.add_argument("--count", type=int, default=30, help="Number of assets to evaluate")
     ap.add_argument("--mode", choices=["clean", "messy"], default="messy")
     ap.add_argument("--seed", type=int, default=2026)
+    ap.add_argument("--gltf-validator", default=None, help="Path to Khronos gltf_validator binary (auto-detected on PATH)")
+    ap.add_argument("--no-gltf-validator", action="store_true", help="Disable Khronos gltf_validator check")
     args = ap.parse_args()
+
+    validator_bin = None if args.no_gltf_validator else (args.gltf_validator or shutil.which("gltf_validator"))
+    if validator_bin:
+        print(f"[Khronos glTF-Validator] Enabled: {validator_bin}", flush=True)
 
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -116,7 +143,13 @@ def main():
                 r2 = json.loads(p2.stdout)
                 row["unity_ok"] = bool(r2.get("unity", {}).get("ok", False))
                 row["unreal_ok"] = bool(r2.get("unreal", {}).get("ok", False))
-            print(f"[{idx+1:2d}/{len(cohort)}] {uid[:8]} gates={row['gates_passed']} anim={row['anim_ok']} area={row['area_drift_pct']}%", flush=True)
+            if validator_bin:
+                kv = run_gltf_validator(validator_bin, rigged)
+                if kv:
+                    row["khronos_valid"] = kv["valid"]
+                    row["khronos_errors"] = kv["errors"]
+                    row["khronos_warnings"] = kv["warnings"]
+            print(f"[{idx+1:2d}/{len(cohort)}] {uid[:8]} gates={row['gates_passed']} anim={row['anim_ok']} area={row['area_drift_pct']}% khronos={row.get('khronos_valid', 'n/a')}", flush=True)
         except Exception as ex:
             row["crashed"] = True
             row["error"] = str(ex)
@@ -124,6 +157,7 @@ def main():
 
     ok = [r for r in results if not r.get("crashed")]
     areas = [r["area_drift_pct"] for r in ok if isinstance(r.get("area_drift_pct"), (int, float))]
+    khronos_checked = [r for r in ok if "khronos_valid" in r]
     summary = {
         "mode": args.mode,
         "tested": len(results),
@@ -133,6 +167,8 @@ def main():
         "anim_all_ok": sum(1 for r in ok if r.get("anim_ok")),
         "unity_ok": sum(1 for r in ok if r.get("unity_ok")),
         "unreal_ok": sum(1 for r in ok if r.get("unreal_ok")),
+        "khronos_checked": len(khronos_checked),
+        "khronos_valid": sum(1 for r in khronos_checked if r.get("khronos_valid")),
         "median_area_drift_pct": round(statistics.median(areas), 3) if areas else None,
         "elapsed_seconds": round(time.time() - t0, 1),
         "results": results,

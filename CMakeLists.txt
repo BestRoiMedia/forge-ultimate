@@ -233,6 +233,7 @@ set(FORGE_CORE_SOURCES
   core/src/cli/SculptEnginesCLI.cpp
   core/src/cli/BlenderCLI.cpp
   core/src/cli/ReferenceReviewCLI.cpp
+  core/src/cli/McpServer.cpp
 )
 if(APPLE)
   list(APPEND FORGE_CORE_SOURCES
@@ -519,6 +520,7 @@ if(PROJECT_IS_TOP_LEVEL)
   forge_add_test(forge_animation_export_tests tests/AnimationExportTests.cpp animation_export_contract)
   forge_add_test(forge_motion_physics_tests tests/MotionPhysicsTests.cpp motion_physics_contract "${CMAKE_CURRENT_BINARY_DIR}/motion-physics-contract")
   forge_add_test(forge_animate_tests tests/AnimateTests.cpp animation_authoring_contract "${CMAKE_CURRENT_BINARY_DIR}/animate-contract" "${CMAKE_CURRENT_SOURCE_DIR}/models")
+  forge_add_test(forge_mcp_server_tests tests/McpServerTests.cpp mcp_server_contract "$<TARGET_FILE:forge>" "${CMAKE_CURRENT_BINARY_DIR}/mcp-server-contract")
 
   add_test(NAME reference_proposal_contract COMMAND ${CMAKE_COMMAND}
     "-DFORGE=$<TARGET_FILE:forge>" "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/reference-proposal-contract"

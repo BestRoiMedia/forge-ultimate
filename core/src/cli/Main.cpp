@@ -27,6 +27,7 @@
 #endif
 #include "forge/Language.hpp"
 #include "forge/Materials.hpp"
+#include "forge/McpServer.hpp"
 #include "forge/Provider.hpp"
 #include "forge/Recipe.hpp"
 #include "forge/ReferenceGarment.hpp"
@@ -918,6 +919,7 @@ static int cli(int argc, char** argv) {
                           "registry add FILE.forge [--registry DIR]",
                           "registry query [--role R] [--style S] [--tag T] [--socket SK] "
                           "[--max-tris N] [--registry DIR]",
+                          "mcp [--list-tools] [--gltf-validator PATH]",
                           "explain FILE.forge"}},
                         {"reference", std::string(FORGE_SOURCE_DIR) + "/LANGUAGE.md"},
                         {"transport", "JSON lines when called without arguments"}})
@@ -1784,6 +1786,9 @@ int main(int argc, char** argv) {
     forge::blender::registerSculptLevelsHook();
 #endif
     if (argc > 1) {
+        if (std::string_view(argv[1]) == "mcp") {
+            return forge::runMcpServer(argc, argv);
+        }
         try {
 #if FORGE_REFERENCE_REVIEW
             if (auto handled = forge::blender::blenderCliCommand(argc, argv)) return *handled;

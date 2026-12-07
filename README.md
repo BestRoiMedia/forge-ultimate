@@ -106,7 +106,29 @@ ctest --test-dir build --output-on-failure -C Release -j 8   # 35/35 passed
 # 4. Export Unreal Engine 5.8 + Unity packages (grounded root, PSD DQS morphs, HLSL/USF/C# + Binary FBX 7500)
 ./build/forge-ultimate engine-export rigged.glb ./engine_out --target both
 ./build/forge-ultimate export-mesh ./engine_out/rigged_unity.glb ./engine_out/rigged_unity.fbx --format fbx
+
+# 5. Optional: Validate exported GLB against the official Khronos glTF 2.0 specification
+gltf_validator -o ./engine_out/rigged_unity.glb
 ```
+
+---
+
+## Native MCP Server for AI Agents (`forge-ultimate mcp`)
+
+Forge Ultimate includes a **zero-dependency, native C++20 MCP (`stdio`) server** built straight into the binary — supporting Claude Code, Cursor, Codex, and Antigravity with **12 typed tools** (`forge_inspect_mesh`, `forge_segment_mesh`, `forge_auto_rig_refine`, `forge_articulation_refine`, `forge_integrity_gate`, `forge_nedo_cloth`, `forge_animation_audit`, `forge_engine_export`, `forge_remesh_retopo`, `forge_voxel_ops`, `forge_validate_gltf`, and `forge_run_cli`).
+
+```json
+{
+  "mcpServers": {
+    "forge-ultimate": {
+      "command": "/path/to/forge-ultimate/build/forge-ultimate",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+Inspect all schemas directly via `./build/forge-ultimate mcp --list-tools` or read [docs/MCP.md](docs/MCP.md).
 
 ---
 
