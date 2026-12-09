@@ -181,6 +181,31 @@ void testGameWeight(const fs::path& work) {
         refused = true;
     }
     require(refused, "game-weight must refuse to overwrite its source");
+
+    // Regression guard: even if a source mesh contains a single inverted-winding triangle / pinch seam,
+    // game-weight's 0-1 BFS orientation pass must NEVER flood an inverted sheet across half the body.
+    Mesh pinched = rounded;
+    std::swap(pinched.triangles[1], pinched.triangles[2]);
+    const fs::path pinchedSrc = work / "rounded-pinched.glb", pinchedOut = work / "rounded-pinched-light.glb";
+    writeMeshGLB(pinched, pinchedSrc.string());
+    const J pRep = makeGameWeight(pinchedSrc.string(), pinchedOut.string(), options);
+    require(pRep["ok"].get<bool>(), "pinched game-weight must succeed");
+    const ReviewScene srcScene = loadReviewScene(source.string());
+    const ReviewScene outScene = loadReviewScene(pinchedOut.string());
+    auto signedVolume = [](const ReviewScene& sc) {
+        double v = 0.0;
+        for (size_t t = 0; t + 2 < sc.triangles.size(); t += 3) {
+            const auto& a = sc.positions[sc.triangles[t]];
+            const auto& b = sc.positions[sc.triangles[t + 1]];
+            const auto& c = sc.positions[sc.triangles[t + 2]];
+            v += (a.x * (b.y * c.z - b.z * c.y) + a.y * (b.z * c.x - b.x * c.z) + a.z * (b.x * c.y - b.y * c.x)) / 6.0;
+        }
+        return v;
+    };
+    const double vSrc = signedVolume(srcScene), vOut = signedVolume(outScene);
+    require(vSrc > 0.0 && vOut > vSrc * 0.90,
+            "game-weight must preserve outward winding volume without flipping sheets (src=" +
+                std::to_string(vSrc) + ", out=" + std::to_string(vOut) + ")");
 }
 } // namespace
 

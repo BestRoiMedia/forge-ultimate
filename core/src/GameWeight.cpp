@@ -4,6 +4,7 @@
 #include "forge/ReferenceReview.hpp"
 #include <algorithm>
 #include <array>
+#include <deque>
 #include <map>
 #include <cmath>
 #include <cstring>
@@ -589,36 +590,86 @@ nlohmann::json makeGameWeight(const std::string& inputPath, const std::string& o
                 std::vector<uint8_t> flipTri(nTri, 0);
                 std::vector<uint8_t> keepComp;
                 std::vector<uint8_t> dropMobius(nTri, 0);
-                std::vector<uint32_t> stack, members;
+                std::vector<int32_t> dist(nTri, 0);
+                std::vector<uint8_t> finalized(nTri, 0);
+                std::deque<uint32_t> dq;
+                std::vector<uint32_t> members;
                 const int maxOrientPasses = isDenseUntexturedSculpt ? 4 : 1;
                 for (int op = 0; op < maxOrientPasses; ++op) {
                     std::fill(comp.begin(), comp.end(), -1);
                     std::fill(flipTri.begin(), flipTri.end(), 0);
+                    std::fill(dist.begin(), dist.end(), 1 << 29);
+                    std::fill(finalized.begin(), finalized.end(), 0);
                     keepComp.clear();
                     for (size_t s0 = 0; s0 < nTri; ++s0) {
                         if (dropMobius[s0] || comp[s0] >= 0) continue;
                         const int32_t cid = int32_t(keepComp.size());
-                        comp[s0] = cid;
-                        stack.push_back(uint32_t(s0));
+                        // 0-1 BFS: traverse all consistently oriented (sameDir == 0) edges FIRST at cost 0
+                        // before ever crossing a sameDir == 1 seam (cost 1). Prevents a single pinch edge from
+                        // flooding an opposite winding across half the mesh like a jagged seam split.
+                        dist[s0] = 0;
+                        flipTri[s0] = 0;
+                        dq.clear();
+                        dq.push_front(uint32_t(s0));
                         members.clear();
                         double cArea = 0.0, keepArea = 0.0, flipArea = 0.0;
-                        while (!stack.empty()) {
-                            const uint32_t t = stack.back();
-                            stack.pop_back();
+                        while (!dq.empty()) {
+                            const uint32_t t = dq.front();
+                            dq.pop_front();
+                            if (finalized[t]) continue;
+                            finalized[t] = 1;
+                            comp[t] = cid;
                             members.push_back(t);
                             cArea += triArea[t];
                             if (flipTri[t]) flipArea += triArea[t];
                             else keepArea += triArea[t];
                             for (uint32_t e = adjStart[t]; e < adjStart[t + 1]; ++e) {
                                 const uint32_t nb = adj[e].to;
-                                if (dropMobius[nb] || comp[nb] >= 0) continue;
-                                comp[nb] = cid;
-                                flipTri[nb] = uint8_t(flipTri[t] ^ adj[e].sameDir);
-                                stack.push_back(nb);
+                                if (dropMobius[nb] || finalized[nb]) continue;
+                                const int32_t nd = dist[t] + int32_t(adj[e].sameDir);
+                                if (nd < dist[nb]) {
+                                    dist[nb] = nd;
+                                    flipTri[nb] = uint8_t(flipTri[t] ^ adj[e].sameDir);
+                                    if (adj[e].sameDir == 0) dq.push_front(nb);
+                                    else dq.push_back(nb);
+                                }
                             }
                         }
-                        if (flipArea > keepArea) {
+                        // Pick outward global sign for the component: prefer agreement with stored vertex normals
+                        // when available, otherwise keep the majority area orientation.
+                        if (normal && !members.empty()) {
+                            double agreeAsIs = 0.0;
+                            for (uint32_t t : members) {
+                                const uint32_t i0 = reduced[t * 3], i1 = reduced[t * 3 + 1], i2 = reduced[t * 3 + 2];
+                                const float *pa = &part.positions[i0 * 3], *pb = &part.positions[i1 * 3], *pc = &part.positions[i2 * 3];
+                                const double ux = pb[0] - pa[0], uy = pb[1] - pa[1], uz = pb[2] - pa[2];
+                                const double vx = pc[0] - pa[0], vy = pc[1] - pa[1], vz = pc[2] - pa[2];
+                                const double fx = uy * vz - uz * vy, fy = uz * vx - ux * vz, fz = ux * vy - uy * vx;
+                                const double nx = componentValue(*normal, i0, 0) + componentValue(*normal, i1, 0) + componentValue(*normal, i2, 0);
+                                const double ny = componentValue(*normal, i0, 1) + componentValue(*normal, i1, 1) + componentValue(*normal, i2, 1);
+                                const double nz = componentValue(*normal, i0, 2) + componentValue(*normal, i1, 2) + componentValue(*normal, i2, 2);
+                                const double d = fx * nx + fy * ny + fz * nz;
+                                agreeAsIs += flipTri[t] ? -d : d;
+                            }
+                            if (agreeAsIs < 0.0) {
+                                for (uint32_t t : members) flipTri[t] ^= 1u;
+                            }
+                        } else if (flipArea > keepArea) {
                             for (uint32_t t : members) flipTri[t] ^= 1u;
+                        }
+                        // Strict non-regression gate: never accept an orientation pass that INCREASES
+                        // inconsistent 2-manifold winding seams on this component.
+                        size_t seamsBefore = 0, seamsAfter = 0;
+                        for (uint32_t t : members) {
+                            for (uint32_t e = adjStart[t]; e < adjStart[t + 1]; ++e) {
+                                const uint32_t nb = adj[e].to;
+                                if (dropMobius[nb] || comp[nb] != cid) continue;
+                                if (adj[e].sameDir) ++seamsBefore;
+                                if ((flipTri[t] ^ flipTri[nb]) != adj[e].sameDir) ++seamsAfter;
+                            }
+                        }
+                        if (seamsAfter > seamsBefore) {
+                            for (uint32_t t : members) flipTri[t] = 0;
                         }
                         const double minCompArea = isDenseUntexturedSculpt ? 5e-3 : 2e-4;
                         keepComp.push_back(uint8_t(totalArea <= 1e-3 || cArea >= minCompArea));

@@ -3664,12 +3664,17 @@ nlohmann::json stage3ArticulationRefineGLB(const std::string& inputGlb,
                 if (primSliced == 0) continue;
                 ++primsTouched;
                 const size_t nOut = rPos.size();
-                std::vector<Vec3> nAcc(nOut, {0, 0, 0});
+                // Accumulate fallback face normals welded across coincident 3D positions (so UV seams
+                // never split into hard shading creases), while preserving existing/interpolated smooth
+                // normals `rNrm` whenever the input mesh already carries valid shading normals.
+                uint32_t maxWid = 0;
+                for (uint32_t w : rawToWeld) maxWid = std::max(maxWid, w);
+                std::vector<Vec3> weldAcc(size_t(maxWid) + 1, {0, 0, 0});
                 for (const auto& t : rTris) {
                     const Vec3 cr = vCross(vSub(rPos[t[1]], rPos[t[0]]), vSub(rPos[t[2]], rPos[t[0]]));
-                    nAcc[t[0]] = vAdd(nAcc[t[0]], cr);
-                    nAcc[t[1]] = vAdd(nAcc[t[1]], cr);
-                    nAcc[t[2]] = vAdd(nAcc[t[2]], cr);
+                    weldAcc[rawToWeld[t[0]]] = vAdd(weldAcc[rawToWeld[t[0]]], cr);
+                    weldAcc[rawToWeld[t[1]]] = vAdd(weldAcc[rawToWeld[t[1]]], cr);
+                    weldAcc[rawToWeld[t[2]]] = vAdd(weldAcc[rawToWeld[t[2]]], cr);
                 }
                 std::vector<float> posF(nOut * 3), nrmF(nOut * 3), uvF(nOut * 2), colF(nOut * 4), wF(nOut * 4);
                 glbedit::Stream jsOut;
@@ -3682,7 +3687,9 @@ nlohmann::json stage3ArticulationRefineGLB(const std::string& inputGlb,
                     posF[i * 3 + 0] = float(rPos[i].x);
                     posF[i * 3 + 1] = float(rPos[i].y);
                     posF[i * 3 + 2] = float(rPos[i].z);
-                    const Vec3 n = (vLen(nAcc[i]) > 1e-12) ? vUnit(nAcc[i]) : vUnit(rNrm[i]);
+                    const Vec3 wn = weldAcc[rawToWeld[i]];
+                    const Vec3 n = (hasNrm && vLen(rNrm[i]) > 1e-6) ? vUnit(rNrm[i])
+                                 : (vLen(wn) > 1e-12 ? vUnit(wn) : Vec3{0, 1, 0});
                     nrmF[i * 3 + 0] = float(n.x);
                     nrmF[i * 3 + 1] = float(n.y);
                     nrmF[i * 3 + 2] = float(n.z);
