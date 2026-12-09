@@ -52,6 +52,8 @@ struct NormalsFitOptions {
     double anchorLengthM{0.0};
     bool dominantViewBlend{false}; // orthogonal-view priority + sharp facing^6 soft-winner + smooth grazing taper
     int silhouetteErodePx{0};      // erode normal/depth boundary & z-buffer occlusion jumps by N base sheet pixels
+    bool flipNormalY{false};       // invert green channel when loading DirectX Y-down RGB normal PNGs (OpenGL +Y up is default)
+    bool depthBrightIsNear{true};  // grayscale depth PNG polarity: true = bright near / dark far (Nano Banana 3 / Depth Anything), false = dark near
 };
 nlohmann::json normalsFit(ForgeScene& scene, const std::string& layer, const nlohmann::json& views,
                           const std::string& normalsDir, const NormalsFitOptions& options = {});

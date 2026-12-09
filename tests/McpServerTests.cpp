@@ -60,8 +60,8 @@ int main(int argc, char** argv) {
             {{"jsonrpc", "2.0"}, {"id", 2}, {"method", "tools/list"}}, cfg);
         check(resp.has_value(), "tools/list responds");
         const auto& tools = resp->at("result").at("tools");
-        check(tools.is_array() && tools.size() == 12, "expected 12 MCP tools");
-        bool hasSegment = false, hasRig = false, hasNedo = false, hasExport = false, hasGltfVal = false;
+        check(tools.is_array() && tools.size() == 13, "expected 13 MCP tools");
+        bool hasSegment = false, hasRig = false, hasNedo = false, hasExport = false, hasGltfVal = false, hasNormalsFit = false;
         for (const auto& t : tools) {
             check(t.contains("name") && t.contains("description") && t.contains("inputSchema"),
                   "each tool has name, description, inputSchema");
@@ -71,8 +71,9 @@ int main(int argc, char** argv) {
             if (n == "forge_nedo_cloth") hasNedo = true;
             if (n == "forge_engine_export") hasExport = true;
             if (n == "forge_validate_gltf") hasGltfVal = true;
+            if (n == "forge_normals_fit") hasNormalsFit = true;
         }
-        check(hasSegment && hasRig && hasNedo && hasExport && hasGltfVal, "all flagship tools listed");
+        check(hasSegment && hasRig && hasNedo && hasExport && hasGltfVal && hasNormalsFit, "all flagship tools listed");
     }
 
     // 5. Error contracts: unknown method, invalid params, unknown tool, recursive mcp block

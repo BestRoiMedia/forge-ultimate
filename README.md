@@ -115,7 +115,7 @@ gltf_validator -o ./engine_out/rigged_unity.glb
 
 ## Native MCP Server for AI Agents (`forge-ultimate mcp`)
 
-Forge Ultimate includes a **zero-dependency, native C++20 MCP (`stdio`) server** built straight into the binary — supporting Claude Code, Cursor, Codex, and Antigravity with **12 typed tools** (`forge_inspect_mesh`, `forge_segment_mesh`, `forge_auto_rig_refine`, `forge_articulation_refine`, `forge_integrity_gate`, `forge_nedo_cloth`, `forge_animation_audit`, `forge_engine_export`, `forge_remesh_retopo`, `forge_voxel_ops`, `forge_validate_gltf`, and `forge_run_cli`).
+Forge Ultimate includes a **zero-dependency, native C++20 MCP (`stdio`) server** built straight into the binary — supporting Claude Code, Cursor, Codex, and Antigravity with **13 typed tools** (`forge_inspect_mesh`, `forge_normals_fit`, `forge_segment_mesh`, `forge_auto_rig_refine`, `forge_articulation_refine`, `forge_integrity_gate`, `forge_nedo_cloth`, `forge_animation_audit`, `forge_engine_export`, `forge_remesh_retopo`, `forge_voxel_ops`, `forge_validate_gltf`, and `forge_run_cli`).
 
 ```json
 {
@@ -129,6 +129,10 @@ Forge Ultimate includes a **zero-dependency, native C++20 MCP (`stdio`) server**
 ```
 
 Inspect all schemas directly via `./build/forge-ultimate mcp --list-tools` or read [docs/MCP.md](docs/MCP.md).
+
+### Zero-API-Key Nano Banana 3 / Vision-Map Workflow
+
+`reconstruct` reads native transparent PNG alpha cutouts directly, and `normals-fit` natively accepts RGB camera-space normal PNGs (`<view>_normal.png`) and grayscale depth PNGs (`<view>_depth.png`) alongside Forge's binary `.nrm`/`.dep` maps — so you can generate turnarounds, surface normals, depth maps, and layer peels in **Gemini / Nano Banana 3** (using any subscription, zero API key) and drop them straight into Forge Ultimate. See [docs/NANO_BANANA_3_WORKFLOW.md](docs/NANO_BANANA_3_WORKFLOW.md).
 
 ---
 

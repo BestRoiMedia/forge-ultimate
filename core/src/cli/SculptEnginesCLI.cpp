@@ -2273,10 +2273,11 @@ std::optional<int> sculptEnginesCommand(int argc, char** argv) {
             return 0;
         }
         if (cmd == "normals-fit") {
-            const Args a = parse(argc, argv, 2, {"--top-only"});
+            const Args a = parse(argc, argv, 2, {"--top-only", "--flip-normal-y", "--depth-dark-near"});
             if (a.mesh.empty() || a.get("--views").empty() || a.get("--normals").empty())
                 throw std::invalid_argument("Usage: normals-fit IN.glb OUT.glb --mesh LAYER --views VIEWS.json --normals DIR "
-                                            "[--iterations 30] [--strength 1] [--max-move-mm 40] [--from-level 1] [--top-only]");
+                                            "[--iterations 30] [--strength 1] [--max-move-mm 40] [--from-level 1] [--top-only] "
+                                            "[--flip-normal-y] [--depth-dark-near]");
             if (fs::absolute(a.in) == fs::absolute(a.out)) throw std::invalid_argument("choose an output path other than the input");
             ForgeScene sc = ForgeScene::loadGLB(a.in);
             std::ifstream vf(a.get("--views"));
@@ -2305,6 +2306,8 @@ std::optional<int> sculptEnginesCommand(int argc, char** argv) {
             o.detailGain = std::stod(a.get("--detail-gain", "1"));
             o.detailRadiusPx = std::stod(a.get("--detail-radius-px", "6"));
             o.throughLevels = !a.has("--top-only");
+            o.flipNormalY = a.has("--flip-normal-y");
+            o.depthBrightIsNear = !a.has("--depth-dark-near");
             J rep = normalsFit(sc, a.mesh, views, a.get("--normals"), o);
             const std::string staged = a.out + ".staged.glb";
             if (const auto parent = fs::path(a.out).parent_path(); !parent.empty()) fs::create_directories(parent);

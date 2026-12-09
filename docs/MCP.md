@@ -6,7 +6,7 @@ It speaks JSON-RPC 2.0 over `stdio` (supporting both newline-delimited JSON and 
 
 ## Quick Start
 
-List all 12 built-in MCP tool schemas directly from the CLI:
+List all 13 built-in MCP tool schemas directly from the CLI:
 
 ```bash
 ./build/forge-ultimate mcp --list-tools
@@ -27,11 +27,12 @@ Add Forge Ultimate to your MCP client config (`~/.claude.json`, `.mcp.json`, `.c
 }
 ```
 
-## Available MCP Tools (12)
+## Available MCP Tools (13)
 
 | Tool | Pipeline Stage | Summary |
 | :--- | :--- | :--- |
 | `forge_inspect_mesh` | Inspector | Audit `.glb` topology, non-manifold edges, holes, spurs, and optional automatic `--fix` repair |
+| `forge_normals_fit` | Normal + Depth Sculpt | Sculpt a mesh layer directly from multi-view `.nrm`/`.dep` or RGB normal PNG & grayscale depth PNG maps (Nano Banana 3 / Blender / Marigold) |
 | `forge_segment_mesh` | Semantic Seg | Automatic 7-class `_FORGE_SEMANTIC` segmentation (`Body`, `Cloth`, `Rigid`, `Armor`, `Hair`, `Tail`, `Soft`) |
 | `forge_auto_rig_refine` | Auto-Rig + 7-Gate | Adaptive `0/3/4/5`-digit rigging, `Tail1..4`, geodesic heat weights, joint edge loops, auto-rollback & 4-clip animation audit |
 | `forge_articulation_refine` | Refinement | Conservative `both` / `topology-only` / `skin-only` joint refinement on rigged meshes with 7-gate rollback |

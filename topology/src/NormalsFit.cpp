@@ -12,8 +12,10 @@
 #include "forge/ReferenceReview.hpp"
 #include "forge/blender/Multires.hpp"
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <limits>
 #include <stdexcept>
@@ -69,31 +71,134 @@ struct View {
     }
 };
 
-void loadNrm(const std::string& path, View& v) {
-    std::ifstream f(path, std::ios::binary);
-    if (!f) throw std::invalid_argument("normals-fit: cannot read " + path);
-    char magic[4];
-    int32_t w, h;
-    f.read(magic, 4);
-    f.read(reinterpret_cast<char*>(&w), 4);
-    f.read(reinterpret_cast<char*>(&h), 4);
-    if (std::memcmp(magic, "FNRM", 4) != 0) throw std::invalid_argument("normals-fit: not a .nrm file: " + path);
-    v.w = w, v.h = h;
-    v.n.resize(size_t(w) * size_t(h) * 3);
-    f.read(reinterpret_cast<char*>(v.n.data()), std::streamsize(v.n.size() * sizeof(float)));
+std::string lowerExt(const std::string& path) {
+    std::string ext = std::filesystem::path(path).extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+    return ext;
 }
 
-void loadDep(const std::string& path, View& v) {
-    std::ifstream f(path, std::ios::binary);
-    if (!f) return;
-    char magic[4];
-    int32_t w, h;
-    f.read(magic, 4);
-    f.read(reinterpret_cast<char*>(&w), 4);
-    f.read(reinterpret_cast<char*>(&h), 4);
-    if (std::memcmp(magic, "FDEP", 4) != 0 || w != v.w || h != v.h) throw std::invalid_argument("normals-fit: depth map does not match its normal map: " + path);
-    v.pred.resize(size_t(w) * size_t(h));
-    f.read(reinterpret_cast<char*>(v.pred.data()), std::streamsize(v.pred.size() * sizeof(float)));
+std::string resolveNormalMapPath(const std::string& dir, const std::string& viewName) {
+    const std::string base = dir + "/" + viewName;
+    for (const std::string& cand : {
+             base + ".nrm",
+             base + "_normal.png",
+             base + "_normals.png",
+             base + ".png",
+             base + "_normal.webp",
+             base + "_normal.jpg",
+         }) {
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(cand, ec)) return cand;
+    }
+    return "";
+}
+
+std::string resolveDepthMapPath(const std::string& dir, const std::string& viewName) {
+    const std::string base = dir + "/" + viewName;
+    for (const std::string& cand : {
+             base + ".dep",
+             base + "_depth.png",
+             base + "_dep.png",
+             base + "_depth.webp",
+             base + "_depth.jpg",
+         }) {
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(cand, ec)) return cand;
+    }
+    return "";
+}
+
+void loadNrm(const std::string& path, View& v, bool flipNormalY = false) {
+    if (lowerExt(path) == ".nrm") {
+        std::ifstream f(path, std::ios::binary);
+        if (!f) throw std::invalid_argument("normals-fit: cannot read " + path);
+        char magic[4];
+        int32_t w, h;
+        f.read(magic, 4);
+        f.read(reinterpret_cast<char*>(&w), 4);
+        f.read(reinterpret_cast<char*>(&h), 4);
+        if (std::memcmp(magic, "FNRM", 4) != 0) throw std::invalid_argument("normals-fit: not a .nrm file: " + path);
+        v.w = w, v.h = h;
+        v.n.resize(size_t(w) * size_t(h) * 3);
+        f.read(reinterpret_cast<char*>(v.n.data()), std::streamsize(v.n.size() * sizeof(float)));
+        return;
+    }
+
+    // Standard RGB/RGBA camera-space normal image (e.g., Nano Banana 3, Blender, ZBrush, Marigold PNG).
+    // Convention: RGB [0..255] -> [-1..+1] in camera space (+X right, +Y up unless flipNormalY, +Z toward camera).
+    // Transparent pixels (alpha < 64) or pure black background (RGB <= 2) map to zero (unobserved background).
+    const ReviewImage img = loadReviewImage(path);
+    if (img.width <= 0 || img.height <= 0) throw std::invalid_argument("normals-fit: empty normal image: " + path);
+    v.w = img.width;
+    v.h = img.height;
+    const size_t nPix = size_t(v.w) * size_t(v.h);
+    v.n.assign(nPix * 3, 0.f);
+    const float ySign = flipNormalY ? -1.0f : 1.0f;
+    for (size_t i = 0; i < nPix; ++i) {
+        const uint8_t r = img.rgba[i * 4 + 0];
+        const uint8_t g = img.rgba[i * 4 + 1];
+        const uint8_t b = img.rgba[i * 4 + 2];
+        const uint8_t a = img.rgba[i * 4 + 3];
+        if (a < 64 || (r <= 2 && g <= 2 && b <= 2)) continue;
+        float nx = float(r) / 127.5f - 1.0f;
+        float ny = ySign * (float(g) / 127.5f - 1.0f);
+        float nz = float(b) / 127.5f - 1.0f;
+        const float len = std::sqrt(nx * nx + ny * ny + nz * nz);
+        if (len < 0.15f || nz <= 0.02f) continue;
+        v.n[i * 3 + 0] = nx / len;
+        v.n[i * 3 + 1] = ny / len;
+        v.n[i * 3 + 2] = nz / len;
+    }
+}
+
+void loadDep(const std::string& path, View& v, bool depthBrightIsNear = true) {
+    if (path.empty()) return;
+    if (lowerExt(path) == ".dep") {
+        std::ifstream f(path, std::ios::binary);
+        if (!f) return;
+        char magic[4];
+        int32_t w, h;
+        f.read(magic, 4);
+        f.read(reinterpret_cast<char*>(&w), 4);
+        f.read(reinterpret_cast<char*>(&h), 4);
+        if (std::memcmp(magic, "FDEP", 4) != 0 || w != v.w || h != v.h)
+            throw std::invalid_argument("normals-fit: depth map does not match its normal map: " + path);
+        v.pred.resize(size_t(w) * size_t(h));
+        f.read(reinterpret_cast<char*>(v.pred.data()), std::streamsize(v.pred.size() * sizeof(float)));
+        return;
+    }
+
+    // Standard grayscale depth image (e.g., Nano Banana 3 metric depth PNG).
+    // Converts to Forge's internal relative depth convention (0 = near camera .. 1 = far) and
+    // bilinearly resamples if the image resolution differs slightly from the view's normal map.
+    const ReviewImage img = loadReviewImage(path);
+    if (img.width <= 0 || img.height <= 0 || v.w <= 0 || v.h <= 0) return;
+    v.pred.resize(size_t(v.w) * size_t(v.h));
+    auto sampleLuma = [&](int sx, int sy) -> float {
+        sx = std::clamp(sx, 0, img.width - 1);
+        sy = std::clamp(sy, 0, img.height - 1);
+        const size_t idx = (size_t(sy) * size_t(img.width) + size_t(sx)) * 4;
+        const uint8_t a = img.rgba[idx + 3];
+        if (a < 64) return depthBrightIsNear ? 0.0f : 1.0f;
+        const float r = float(img.rgba[idx + 0]) / 255.0f;
+        const float g = float(img.rgba[idx + 1]) / 255.0f;
+        const float b = float(img.rgba[idx + 2]) / 255.0f;
+        return 0.299f * r + 0.587f * g + 0.114f * b;
+    };
+    for (int y = 0; y < v.h; ++y) {
+        const double fy = (double(y) + 0.5) * double(img.height) / double(v.h) - 0.5;
+        const int y0 = int(std::floor(fy)), y1 = y0 + 1;
+        const float ty = float(fy - y0);
+        for (int x = 0; x < v.w; ++x) {
+            const double fx = (double(x) + 0.5) * double(img.width) / double(v.w) - 0.5;
+            const int x0 = int(std::floor(fx)), x1 = x0 + 1;
+            const float tx = float(fx - x0);
+            const float l00 = sampleLuma(x0, y0), l10 = sampleLuma(x1, y0);
+            const float l01 = sampleLuma(x0, y1), l11 = sampleLuma(x1, y1);
+            const float lum = (l00 * (1.f - tx) + l10 * tx) * (1.f - ty) + (l01 * (1.f - tx) + l11 * tx) * ty;
+            v.pred[size_t(y) * size_t(v.w) + size_t(x)] = depthBrightIsNear ? (1.0f - lum) : lum;
+        }
+    }
 }
 
 // Normalised Gaussian blur of values where mask > 0 (separable, radius 3 sigma).
@@ -866,10 +971,10 @@ J normalsFit(ForgeScene& scene, const std::string& layerName, const J& viewsDoc,
     for (const auto& vj : viewsDoc.at("views")) {
         View v;
         v.name = vj.at("name").get<std::string>();
-        const std::string path = normalsDir + "/" + v.name + ".nrm";
-        if (!std::ifstream(path)) continue;
-        loadNrm(path, v);
-        loadDep(normalsDir + "/" + v.name + ".dep", v);
+        const std::string path = resolveNormalMapPath(normalsDir, v.name);
+        if (path.empty()) continue;
+        loadNrm(path, v, o.flipNormalY);
+        loadDep(resolveDepthMapPath(normalsDir, v.name), v, o.depthBrightIsNear);
         const auto crop = vj.at("crop_px");
         v.ox = vj.at("origin_px").at(0).get<double>() - crop.at(0).get<double>();
         v.oy = vj.at("origin_px").at(1).get<double>() - crop.at(1).get<double>();
@@ -1016,8 +1121,8 @@ J sculptSheetNormalsPoisson(ForgeScene& scene, const std::string& layerName, con
     for (const auto& vj : viewsDoc.at("views")) {
         PView pv;
         pv.v.name = vj.at("name").get<std::string>();
-        const std::string path = normalsDir + "/" + pv.v.name + ".nrm";
-        if (!std::ifstream(path)) continue;
+        const std::string path = resolveNormalMapPath(normalsDir, pv.v.name);
+        if (path.empty()) continue;
         loadNrm(path, pv.v);
         const auto crop = vj.at("crop_px");
         const double cx0 = crop.at(0).get<double>(), cy0 = crop.at(1).get<double>();

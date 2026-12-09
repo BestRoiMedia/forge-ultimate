@@ -4,12 +4,15 @@
 #include "forge/blender/ForgeMesh.hpp"
 #include "forge/blender/Multires.hpp"
 #include "forge/blender/NormalsFit.hpp"
+#include <zlib.h>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <vector>
 
 namespace fs = std::filesystem;
 using nlohmann::json;
@@ -96,6 +99,95 @@ void writeView(const std::string& path, Vec3 toCam, Vec3 right, int W, int H, do
     f.write(reinterpret_cast<const char*>(&h32), 4);
     f.write(reinterpret_cast<const char*>(n.data()), std::streamsize(n.size() * sizeof(float)));
 }
+
+void writeMinimalRgbaPng(const std::string& path, int W, int H, const std::vector<uint8_t>& rgba) {
+    auto writeBE32 = [](std::vector<uint8_t>& buf, uint32_t v) {
+        buf.push_back(uint8_t((v >> 24) & 0xff));
+        buf.push_back(uint8_t((v >> 16) & 0xff));
+        buf.push_back(uint8_t((v >> 8) & 0xff));
+        buf.push_back(uint8_t(v & 0xff));
+    };
+    auto appendChunk = [&](std::vector<uint8_t>& out, const char type[4], const std::vector<uint8_t>& data) {
+        writeBE32(out, uint32_t(data.size()));
+        const size_t tStart = out.size();
+        out.insert(out.end(), type, type + 4);
+        out.insert(out.end(), data.begin(), data.end());
+        const uint32_t crc = uint32_t(crc32(0L, out.data() + tStart, uInt(4 + data.size())));
+        writeBE32(out, crc);
+    };
+    std::vector<uint8_t> raw;
+    raw.reserve(size_t(H) * size_t(1 + W * 4));
+    for (int y = 0; y < H; ++y) {
+        raw.push_back(0); // filter type None
+        const size_t row = size_t(y) * size_t(W) * 4;
+        raw.insert(raw.end(), rgba.begin() + std::ptrdiff_t(row), rgba.begin() + std::ptrdiff_t(row + size_t(W) * 4));
+    }
+    uLongf zLen = compressBound(uLong(raw.size()));
+    std::vector<uint8_t> zData(zLen);
+    if (compress2(zData.data(), &zLen, raw.data(), uLong(raw.size()), Z_DEFAULT_COMPRESSION) != Z_OK)
+        throw std::runtime_error("zlib compress2 failed");
+    zData.resize(zLen);
+
+    std::vector<uint8_t> png = {137, 80, 78, 71, 13, 10, 26, 10};
+    std::vector<uint8_t> ihdr;
+    writeBE32(ihdr, uint32_t(W));
+    writeBE32(ihdr, uint32_t(H));
+    ihdr.insert(ihdr.end(), {8, 6, 0, 0, 0}); // 8-bit RGBA
+    appendChunk(png, "IHDR", ihdr);
+    appendChunk(png, "IDAT", zData);
+    appendChunk(png, "IEND", {});
+    std::ofstream f(path, std::ios::binary);
+    f.write(reinterpret_cast<const char*>(png.data()), std::streamsize(png.size()));
+}
+
+void writeViewPng(const std::string& nrmPngPath, const std::string& depPngPath, Vec3 toCam, Vec3 right,
+                  int W, int H, double ppm, double ox, double oy, double r, double dent, double w) {
+    std::vector<uint8_t> nrmRgba(size_t(W) * size_t(H) * 4, 0);
+    std::vector<uint8_t> depRgba(size_t(W) * size_t(H) * 4, 0);
+    const Vec3 up{0, 1, 0};
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) {
+            const double sx = (x + 0.5 - ox) / ppm, sy = (oy - (y + 0.5)) / ppm;
+            Vec3 p{right.x * sx + up.x * sy + toCam.x * 1.0, right.y * sx + up.y * sy + toCam.y * 1.0, right.z * sx + up.z * sy + toCam.z * 1.0};
+            bool hit = false;
+            for (int k = 0; k < 4000; ++k) {
+                const double len = std::sqrt(p.x * p.x + p.y * p.y + p.z * p.z);
+                const Vec3 d{p.x / len, p.y / len, p.z / len};
+                if (len <= radiusAt(d, r, dent, w)) { hit = true; break; }
+                p = {p.x - toCam.x * 0.0005, p.y - toCam.y * 0.0005, p.z - toCam.z * 0.0005};
+                if (k > 3000) break;
+            }
+            if (!hit) continue; // transparent background (alpha = 0)
+            const double len = std::sqrt(p.x * p.x + p.y * p.y + p.z * p.z);
+            const double th = std::acos(std::clamp(p.y / len, -1.0, 1.0)), ph = std::atan2(p.z, p.x);
+            const double e = 1e-4;
+            const Vec3 a = targetPoint(th, ph, r, dent, w), b = targetPoint(th + e, ph, r, dent, w), c = targetPoint(th, ph + e, r, dent, w);
+            const Vec3 u{b.x - a.x, b.y - a.y, b.z - a.z}, v{c.x - a.x, c.y - a.y, c.z - a.z};
+            Vec3 nn{u.y * v.z - u.z * v.y, u.z * v.x - u.x * v.z, u.x * v.y - u.y * v.x};
+            const double nl = std::sqrt(nn.x * nn.x + nn.y * nn.y + nn.z * nn.z);
+            nn = {nn.x / nl, nn.y / nl, nn.z / nl};
+            if (nn.x * a.x + nn.y * a.y + nn.z * a.z < 0) nn = {-nn.x, -nn.y, -nn.z};
+            const double cx = nn.x * right.x + nn.y * right.y + nn.z * right.z;
+            const double cy = nn.y;
+            const double cz = nn.x * toCam.x + nn.y * toCam.y + nn.z * toCam.z;
+            const size_t idx = (size_t(y) * size_t(W) + size_t(x)) * 4;
+            nrmRgba[idx + 0] = uint8_t(std::clamp(std::lround((cx * 0.5 + 0.5) * 255.0), 0L, 255L));
+            nrmRgba[idx + 1] = uint8_t(std::clamp(std::lround((cy * 0.5 + 0.5) * 255.0), 0L, 255L));
+            nrmRgba[idx + 2] = uint8_t(std::clamp(std::lround((cz * 0.5 + 0.5) * 255.0), 0L, 255L));
+            nrmRgba[idx + 3] = 255;
+
+            // Bright = near camera (Nano Banana 3 / Depth Anything convention)
+            const double camDepth = p.x * toCam.x + p.y * toCam.y + p.z * toCam.z;
+            const double bright = std::clamp((camDepth + r) / (2.0 * r), 0.05, 1.0);
+            const uint8_t d8 = uint8_t(std::lround(bright * 255.0));
+            depRgba[idx + 0] = d8;
+            depRgba[idx + 1] = d8;
+            depRgba[idx + 2] = d8;
+            depRgba[idx + 3] = 255;
+        }
+    writeMinimalRgbaPng(nrmPngPath, W, H, nrmRgba);
+    if (!depPngPath.empty()) writeMinimalRgbaPng(depPngPath, W, H, depRgba);
+}
 } // namespace
 
 int main() {
@@ -137,6 +229,46 @@ int main() {
     requireTrue(rep["passes"][0]["normal_error_deg_after"].get<double>() < rep["passes"][0]["normal_error_deg_before"].get<double>(), "normal error falls on level 1");
     requireTrue(front0 - front1 > 0.008, "the dent forms: the front moves in by more than 8 mm");
     requireTrue(std::abs(back1 - back0) < 0.01, "the unseen back stays within 1 cm");
+
+    // Second contract: direct RGBA PNG normal maps + bright-is-near depth PNGs (e.g. Nano Banana 3 outputs)
+    const fs::path pngDir = fs::temp_directory_path() / "forge-normals-fit-png";
+    fs::remove_all(pngDir);
+    fs::create_directories(pngDir);
+    writeViewPng((pngDir / "front_normal.png").string(), (pngDir / "front_depth.png").string(),
+                 {0, 0, 1}, {1, 0, 0}, W, H, ppm, ox, oy, r, dent, w);
+    writeViewPng((pngDir / "profile_normal.png").string(), "",
+                 {1, 0, 0}, {0, 0, -1}, W, H, ppm, ox, oy, r, dent, w);
+
+    ForgeScene scPng;
+    ForgeSceneLayer layerPng;
+    layerPng.name = "ball";
+    layerPng.mesh = quadSphere(r, 16, 32);
+    multiresAddLevels(layerPng.mesh, 2);
+    scPng.layers.push_back(std::move(layerPng));
+    const double pngFront0 = [&]() {
+        double best = -1;
+        for (const Vec3& p : scPng.layers[0].mesh.positions) best = std::max(best, p.z);
+        return best;
+    }();
+    const json repPng = normalsFit(scPng, "ball", views, pngDir.string(), o);
+    const double pngFront1 = [&]() {
+        double best = -1;
+        for (const Vec3& p : scPng.layers[0].mesh.positions) best = std::max(best, p.z);
+        return best;
+    }();
+    const double pngBack1 = [&]() {
+        double best = 1;
+        for (const Vec3& p : scPng.layers[0].mesh.positions) best = std::min(best, p.z);
+        return best;
+    }();
+    std::cout << "PNG normals+depth front " << pngFront0 << " -> " << pngFront1 << "\n";
+    requireTrue(repPng["passes"].size() == 2, "PNG normal+depth maps fit through both levels");
+    requireTrue(repPng["passes"].back()["normal_error_deg_after"].get<double>() <
+                    repPng["passes"].back()["normal_error_deg_before"].get<double>(),
+                "PNG normal error falls on the top level");
+    requireTrue(pngFront0 - pngFront1 > 0.008, "PNG normal+depth dent moves front in by > 8 mm");
+    requireTrue(std::abs(pngBack1 - back0) < 0.01, "PNG unseen back stays within 1 cm");
+
     std::cout << "normals fit contract: " << step << " checks passed\n";
     return 0;
 }

@@ -683,6 +683,35 @@ J dispatchToolCall(const std::string& name, const J& args, const McpServerConfig
         return executeGltfValidatorTool(cfg.gltfValidatorExecutable, args);
     }
 
+    if (name == "forge_normals_fit") {
+        std::vector<std::string> a = {
+            "normals-fit",
+            requireString(args, "input_glb"),
+            requireString(args, "output_glb"),
+            "--mesh",
+            requireString(args, "mesh_layer"),
+            "--views",
+            requireString(args, "views_json"),
+            "--normals",
+            requireString(args, "normals_dir"),
+        };
+        if (args.contains("iterations")) {
+            a.push_back("--iterations");
+            a.push_back(std::to_string(optionalInt(args, "iterations", 120)));
+        }
+        if (args.contains("strength")) {
+            a.push_back("--strength");
+            a.push_back(std::to_string(optionalDouble(args, "strength", 1.0)));
+        }
+        if (args.contains("depth_weight")) {
+            a.push_back("--depth-weight");
+            a.push_back(std::to_string(optionalDouble(args, "depth_weight", 1.0)));
+        }
+        if (optionalBool(args, "flip_normal_y", false)) a.push_back("--flip-normal-y");
+        if (optionalBool(args, "depth_dark_near", false)) a.push_back("--depth-dark-near");
+        return executeForgeCliTool(forgeExe, a);
+    }
+
     if (name == "forge_run_cli") {
         if (!args.contains("args") || !args.at("args").is_array() || args.at("args").empty()) {
             throw std::invalid_argument("args must be a non-empty array of CLI argument strings");
@@ -955,6 +984,26 @@ J mcpToolDefinitions() {
                     {"extra_args", {{"type", "array"}, {"items", {{"type", "string"}}}, {"description", "Optional extra CLI flags for the voxel command."}}},
                 }},
                 {"required", J::array({"operation", "input_path", "output_path"})},
+            }},
+        },
+        {
+            {"name", "forge_normals_fit"},
+            {"description", "Sculpt a 3D mesh layer to match multi-view camera-space normal maps and optional depth maps (accepts binary .nrm/.dep or direct RGB normal PNGs & grayscale depth PNGs from Nano Banana 3, Blender, or Marigold)."},
+            {"inputSchema", {
+                {"type", "object"},
+                {"properties", {
+                    {"input_glb", {{"type", "string"}, {"description", "Path to input base mesh .glb."}}},
+                    {"output_glb", {{"type", "string"}, {"description", "Path to sculpted output .glb."}}},
+                    {"mesh_layer", {{"type", "string"}, {"description", "Name of mesh layer inside the GLB to sculpt."}}},
+                    {"views_json", {{"type", "string"}, {"description", "Path to calibrated views.json matching the map directory."}}},
+                    {"normals_dir", {{"type", "string"}, {"description", "Directory containing <view>_normal.png (or .nrm) and optional <view>_depth.png (or .dep)."}}},
+                    {"iterations", {{"type", "integer"}, {"description", "Conjugate-gradient iterations per outer pass (default: 120)."}}},
+                    {"strength", {{"type", "number"}, {"description", "Normal-fitting strength 0..1 (default: 1.0)."}}},
+                    {"depth_weight", {{"type", "number"}, {"description", "Weight for optional depth detail maps (default: 1.0)."}}},
+                    {"flip_normal_y", {{"type", "boolean"}, {"description", "Flip green channel for DirectX Y-down normal PNGs (default: false, OpenGL +Y up)."}}},
+                    {"depth_dark_near", {{"type", "boolean"}, {"description", "Set true if depth PNG encodes dark=near instead of bright=near (default: false)."}}},
+                }},
+                {"required", J::array({"input_glb", "output_glb", "mesh_layer", "views_json", "normals_dir"})},
             }},
         },
         {
