@@ -54,6 +54,11 @@ struct NormalsFitOptions {
     int silhouetteErodePx{0};      // erode normal/depth boundary & z-buffer occlusion jumps by N base sheet pixels
     bool flipNormalY{false};       // invert green channel when loading DirectX Y-down RGB normal PNGs (OpenGL +Y up is default)
     bool depthBrightIsNear{true};  // grayscale depth PNG polarity: true = bright near / dark far (Nano Banana 3 / Depth Anything), false = dark near
+    // Regional map-authority weights [0..1]: control how much multi-view normal/depth maps move each zone vs
+    // preserving Forge's clean underlying anatomy (1.0 = full map control, 0.0 = lock base anatomy).
+    double handsFeetWeight{1.0};   // hands/wrists and feet/ankles (e.g. 0.08 protects grafted 5-fingered hands & clean slippers)
+    double faceWeight{1.0};        // anterior face oval (e.g. 0.35 keeps retro cel face smooth without eye-trench distortion)
+    double innerLimbWeight{1.0};   // occluded inner thighs/calves & underarms (e.g. 0.25 avoids grazing/occluded ripples)
 };
 nlohmann::json normalsFit(ForgeScene& scene, const std::string& layer, const nlohmann::json& views,
                           const std::string& normalsDir, const NormalsFitOptions& options = {});

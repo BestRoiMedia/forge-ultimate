@@ -2760,14 +2760,20 @@ J conservativeTopoRefineGLB(const std::string& inputGlb,
             totalSplits += primSplits;
             totalFlips += primFlips;
 
-            // Recompute smooth area-weighted vertex normals cleanly per raw vertex
+            // Recompute smooth area-weighted vertex normals WELDED BY 3D POSITION across UV chart seams
+            // (eliminates hard flat-shaded creases along UV islands in real-time 3D viewers!)
             const size_t nOut = rPos.size();
-            std::vector<Vec3> nAcc(nOut, {0, 0, 0});
+            const size_t nW = wPos.size();
+            std::vector<Vec3> wNAcc(nW, {0, 0, 0});
             for (const auto& t : rTris) {
                 const Vec3 cr = vCross(vSub(rPos[t[1]], rPos[t[0]]), vSub(rPos[t[2]], rPos[t[0]]));
-                nAcc[t[0]] = vAdd(nAcc[t[0]], cr);
-                nAcc[t[1]] = vAdd(nAcc[t[1]], cr);
-                nAcc[t[2]] = vAdd(nAcc[t[2]], cr);
+                const uint32_t w0 = rawToWeld[t[0]], w1 = rawToWeld[t[1]], w2 = rawToWeld[t[2]];
+                if (w0 < nW) wNAcc[w0] = vAdd(wNAcc[w0], cr);
+                if (w1 < nW) wNAcc[w1] = vAdd(wNAcc[w1], cr);
+                if (w2 < nW) wNAcc[w2] = vAdd(wNAcc[w2], cr);
+            }
+            for (Vec3& wn : wNAcc) {
+                if (vLen(wn) > 1e-12) wn = vUnit(wn);
             }
             std::vector<float> posF(nOut * 3), nrmF(nOut * 3), uvF(nOut * 2), colF(hasCol ? nOut * 4 : 0), wF(nOut * 4);
             glbedit::Stream jsOut;
@@ -2780,7 +2786,8 @@ J conservativeTopoRefineGLB(const std::string& inputGlb,
                 posF[i * 3 + 0] = float(rPos[i].x);
                 posF[i * 3 + 1] = float(rPos[i].y);
                 posF[i * 3 + 2] = float(rPos[i].z);
-                const Vec3 n = (vLen(nAcc[i]) > 1e-12) ? vUnit(nAcc[i]) : vUnit(rNrm[i]);
+                const uint32_t wi = rawToWeld[i];
+                const Vec3 n = (wi < nW && vLen(wNAcc[wi]) > 1e-12) ? wNAcc[wi] : vUnit(rNrm[i]);
                 nrmF[i * 3 + 0] = float(n.x);
                 nrmF[i * 3 + 1] = float(n.y);
                 nrmF[i * 3 + 2] = float(n.z);
@@ -2794,9 +2801,11 @@ J conservativeTopoRefineGLB(const std::string& inputGlb,
                     colF[i * 4 + 2] = float(rCol[i][2]);
                     colF[i * 4 + 3] = float(rCol[i][3]);
                 }
+                const auto& jOut = (wi < wJ.size()) ? wJ[wi] : rJ[i];
+                const auto& wOut = (wi < wW.size()) ? wW[wi] : rW[i];
                 for (int k = 0; k < 4; ++k) {
-                    jsOut.values[i * 4 + size_t(k)] = double(rJ[i][size_t(k)]);
-                    wF[i * 4 + size_t(k)] = rW[i][size_t(k)];
+                    jsOut.values[i * 4 + size_t(k)] = double(jOut[size_t(k)]);
+                    wF[i * 4 + size_t(k)] = wOut[size_t(k)];
                 }
             }
             std::vector<uint32_t> flatIdx;

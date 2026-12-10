@@ -709,6 +709,134 @@ J dispatchToolCall(const std::string& name, const J& args, const McpServerConfig
         }
         if (optionalBool(args, "flip_normal_y", false)) a.push_back("--flip-normal-y");
         if (optionalBool(args, "depth_dark_near", false)) a.push_back("--depth-dark-near");
+        if (optionalBool(args, "protect_extremities", false)) a.push_back("--protect-extremities");
+        if (optionalBool(args, "dominant_view_blend", false)) a.push_back("--dominant-view-blend");
+        if (args.contains("silhouette_erode_px")) {
+            a.push_back("--silhouette-erode-px");
+            a.push_back(std::to_string(optionalInt(args, "silhouette_erode_px", 0)));
+        }
+        if (args.contains("hands_feet_weight")) {
+            a.push_back("--hands-feet-weight");
+            a.push_back(std::to_string(optionalDouble(args, "hands_feet_weight", 1.0)));
+        }
+        if (args.contains("face_weight")) {
+            a.push_back("--face-weight");
+            a.push_back(std::to_string(optionalDouble(args, "face_weight", 1.0)));
+        }
+        if (args.contains("inner_limb_weight")) {
+            a.push_back("--inner-limb-weight");
+            a.push_back(std::to_string(optionalDouble(args, "inner_limb_weight", 1.0)));
+        }
+        return executeForgeCliTool(forgeExe, a);
+    }
+
+    if (name == "forge_anatomy_graft") {
+        std::vector<std::string> a = {
+            "anatomy-graft",
+            requireString(args, "input_glb"),
+            requireString(args, "output_glb"),
+        };
+        const std::string meshLayer = optionalString(args, "mesh_layer");
+        if (!meshLayer.empty()) {
+            a.push_back("--mesh");
+            a.push_back(meshLayer);
+        }
+        if (!optionalBool(args, "graft_hands", true)) a.push_back("--no-hands");
+        if (!optionalBool(args, "graft_feet", true)) a.push_back("--no-feet");
+        if (args.contains("digits")) {
+            a.push_back("--digits");
+            a.push_back(std::to_string(optionalInt(args, "digits", 5)));
+        }
+        const std::string footStyle = optionalString(args, "foot_style");
+        if (!footStyle.empty()) {
+            a.push_back("--foot-style");
+            a.push_back(footStyle);
+        }
+        if (args.contains("finger_curl_deg")) {
+            a.push_back("--finger-curl-deg");
+            a.push_back(std::to_string(optionalDouble(args, "finger_curl_deg", 14.0)));
+        }
+        if (args.contains("finger_spread_deg")) {
+            a.push_back("--finger-spread-deg");
+            a.push_back(std::to_string(optionalDouble(args, "finger_spread_deg", 5.5)));
+        }
+        if (args.contains("hand_scale")) {
+            a.push_back("--hand-scale");
+            a.push_back(std::to_string(optionalDouble(args, "hand_scale", 1.0)));
+        }
+        if (args.contains("foot_scale")) {
+            a.push_back("--foot-scale");
+            a.push_back(std::to_string(optionalDouble(args, "foot_scale", 1.0)));
+        }
+        return executeForgeCliTool(forgeExe, a);
+    }
+
+    if (name == "forge_depth_hull") {
+        std::vector<std::string> a = {
+            "depth-hull",
+            requireString(args, "input_glb"),
+            requireString(args, "output_glb"),
+            "--views", requireString(args, "views_json"),
+        };
+        const std::string mapsDir = optionalString(args, "maps_dir");
+        if (!mapsDir.empty()) { a.push_back("--maps"); a.push_back(mapsDir); }
+        const std::string meshLayer = optionalString(args, "mesh_layer");
+        if (!meshLayer.empty()) { a.push_back("--mesh"); a.push_back(meshLayer); }
+        if (optionalBool(args, "depth_dark_near", false)) a.push_back("--depth-dark-near");
+        if (!optionalBool(args, "deslab_arms", true)) a.push_back("--no-deslab-arms");
+        if (!optionalBool(args, "round_corners", true)) a.push_back("--no-round-corners");
+        if (!optionalBool(args, "depth_carve", true)) a.push_back("--no-depth-carve");
+        return executeForgeCliTool(forgeExe, a);
+    }
+
+    if (name == "forge_face_project") {
+        std::vector<std::string> a = {
+            "face-project",
+            requireString(args, "input_glb"),
+            requireString(args, "output_glb"),
+            "--face", requireString(args, "face_image"),
+        };
+        if (args.contains("y_min_frac")) { a.push_back("--y-min-frac"); a.push_back(std::to_string(optionalDouble(args, "y_min_frac", 0.822))); }
+        if (args.contains("y_max_frac")) { a.push_back("--y-max-frac"); a.push_back(std::to_string(optionalDouble(args, "y_max_frac", 0.935))); }
+        if (args.contains("half_w_frac")) { a.push_back("--half-w-frac"); a.push_back(std::to_string(optionalDouble(args, "half_w_frac", 0.056))); }
+        if (args.contains("feather")) { a.push_back("--feather"); a.push_back(std::to_string(optionalDouble(args, "feather", 0.26))); }
+        if (args.contains("min_tex_size")) { a.push_back("--min-tex-size"); a.push_back(std::to_string(optionalInt(args, "min_tex_size", 2048))); }
+        if (!optionalBool(args, "match_skin_tone", true)) a.push_back("--no-match-skin");
+        return executeForgeCliTool(forgeExe, a);
+    }
+
+    if (name == "forge_anatomy_base") {
+        std::vector<std::string> a = {
+            "anatomy-base",
+            requireString(args, "views_json"),
+            requireString(args, "output_glb"),
+        };
+        const std::string style = optionalString(args, "style");
+        if (!style.empty()) { a.push_back("--style"); a.push_back(style); }
+        const std::string footStyle = optionalString(args, "foot_style");
+        if (!footStyle.empty()) { a.push_back("--foot-style"); a.push_back(footStyle); }
+        if (args.contains("digits")) { a.push_back("--digits"); a.push_back(std::to_string(optionalInt(args, "digits", 5))); }
+        if (!optionalBool(args, "include_hair_shell", true)) a.push_back("--no-hair");
+        if (!optionalBool(args, "hollow_skirt", true)) a.push_back("--no-hollow-skirt");
+        return executeForgeCliTool(forgeExe, a);
+    }
+
+    if (name == "forge_trellis_shape") {
+        std::vector<std::string> a = {
+            "trellis-shape",
+            requireString(args, "front_image"),
+            requireString(args, "output_glb"),
+        };
+        const std::string rear = optionalString(args, "rear_image");
+        if (!rear.empty()) { a.push_back("--rear"); a.push_back(rear); }
+        const std::string views = optionalString(args, "views_json");
+        if (!views.empty()) { a.push_back("--views"); a.push_back(views); }
+        const std::string weights = optionalString(args, "weights_dir", "auto");
+        a.push_back("--weights"); a.push_back(weights);
+        const std::string dinov3 = optionalString(args, "dinov3_path", "auto");
+        a.push_back("--dinov3"); a.push_back(dinov3);
+        if (args.contains("height_m")) { a.push_back("--height-m"); a.push_back(std::to_string(optionalDouble(args, "height_m", 1.66))); }
+        if (!optionalBool(args, "paint", false)) { a.push_back("--paint"); a.push_back("off"); }
         return executeForgeCliTool(forgeExe, a);
     }
 
@@ -1002,8 +1130,104 @@ J mcpToolDefinitions() {
                     {"depth_weight", {{"type", "number"}, {"description", "Weight for optional depth detail maps (default: 1.0)."}}},
                     {"flip_normal_y", {{"type", "boolean"}, {"description", "Flip green channel for DirectX Y-down normal PNGs (default: false, OpenGL +Y up)."}}},
                     {"depth_dark_near", {{"type", "boolean"}, {"description", "Set true if depth PNG encodes dark=near instead of bright=near (default: false)."}}},
+                    {"protect_extremities", {{"type", "boolean"}, {"description", "Regional authority preset: keep full map detail on clothing/hair while protecting hands/feet (0.08), face oval (0.35), and inner limbs (0.25) with 2 px silhouette erosion and dominant-view blending."}}},
+                    {"hands_feet_weight", {{"type", "number"}, {"description", "Regional map authority [0..1] on hands/wrists and feet/ankles."}}},
+                    {"face_weight", {{"type", "number"}, {"description", "Regional map authority [0..1] on anterior face oval."}}},
+                    {"inner_limb_weight", {{"type", "number"}, {"description", "Regional map authority [0..1] on occluded inner legs and inner arms."}}},
+                    {"silhouette_erode_px", {{"type", "integer"}, {"description", "Erode normal/depth borders by N pixels to avoid rim artifacts."}}},
+                    {"dominant_view_blend", {{"type", "boolean"}, {"description", "Use orthogonal-view priority + sharp facing^6 blending."}}},
                 }},
                 {"required", J::array({"input_glb", "output_glb", "mesh_layer", "views_json", "normals_dir"})},
+            }},
+        },
+        {
+            {"name", "forge_anatomy_graft"},
+            {"description", "Replace blobby visual-hull hands and lumpy feet on a watertight humanoid base mesh with auto-fitted procedural Manifold separated N-fingered hands (3/4/5 digits) and flat-grounded feet/slippers/boots with wrist/ankle seam fairing."},
+            {"inputSchema", {
+                {"type", "object"},
+                {"properties", {
+                    {"input_glb", {{"type", "string"}, {"description", "Path to watertight humanoid input .glb."}}},
+                    {"output_glb", {{"type", "string"}, {"description", "Path to grafted output .glb."}}},
+                    {"mesh_layer", {{"type", "string"}, {"description", "Mesh layer name inside the GLB (default: 'character')."}}},
+                    {"graft_hands", {{"type", "boolean"}, {"description", "Graft procedural separated-finger hands at measured wrists (default: true)."}}},
+                    {"graft_feet", {{"type", "boolean"}, {"description", "Graft flat-grounded procedural feet/slippers at measured ankles (default: true)."}}},
+                    {"digits", {{"type", "integer"}, {"description", "Separated digits per hand: 3, 4, or 5 (default: 5)."}}},
+                    {"foot_style", {{"type", "string"}, {"enum", J::array({"slipper", "bare", "boot"})}, {"description", "Procedural footwear/foot style (default: slipper)."}}},
+                    {"finger_curl_deg", {{"type", "number"}, {"description", "Natural phalanx curl angle in degrees (default: 14.0)."}}},
+                    {"finger_spread_deg", {{"type", "number"}, {"description", "Subtle finger splay angle in degrees (default: 5.5)."}}},
+                    {"hand_scale", {{"type", "number"}, {"description", "Optional hand scale multiplier (default: 1.0)."}}},
+                    {"foot_scale", {{"type", "number"}, {"description", "Optional foot scale multiplier (default: 1.0)."}}},
+                }},
+                {"required", J::array({"input_glb", "output_glb"})},
+            }},
+        },
+        {
+            {"name", "forge_depth_hull"},
+            {"description", "Upgrade a 3-view silhouette visual hull using multi-view depth maps: de-slab torso-occluded A-pose arms into round cylinders, round 45-degree rectangular prism corners, and carve front/rear depth concavities (under-chin, waist)."},
+            {"inputSchema", {
+                {"type", "object"},
+                {"properties", {
+                    {"input_glb", {{"type", "string"}, {"description", "Input visual-hull .glb."}}},
+                    {"output_glb", {{"type", "string"}, {"description", "Output depth-carved .glb."}}},
+                    {"views_json", {{"type", "string"}, {"description", "Path to calibrated views.json."}}},
+                    {"maps_dir", {{"type", "string"}, {"description", "Directory containing <view>_depth.png maps."}}},
+                    {"mesh_layer", {{"type", "string"}, {"description", "Layer name (default: character)."}}},
+                    {"deslab_arms", {{"type", "boolean"}, {"description", "Convert profile-overlapped A-pose arms to clean cylinders (default: true)."}}},
+                    {"round_corners", {{"type", "boolean"}, {"description", "Round 45-deg orthogonal visual-hull corners (default: true)."}}},
+                    {"depth_carve", {{"type", "boolean"}, {"description", "Carve front/rear macroscopic depth concavities (default: true)."}}},
+                }},
+                {"required", J::array({"input_glb", "output_glb", "views_json"})},
+            }},
+        },
+        {
+            {"name", "forge_face_project"},
+            {"description", "Project a high-resolution (e.g. 1024x1024) front portrait onto the anterior face UV texels of a painted or rigged GLB with automatic skin-oval alignment, skin-tone harmonization, and C1 radial feathering."},
+            {"inputSchema", {
+                {"type", "object"},
+                {"properties", {
+                    {"input_glb", {{"type", "string"}, {"description", "Input painted or rigged .glb."}}},
+                    {"output_glb", {{"type", "string"}, {"description", "Output .glb with high-res projected face texture."}}},
+                    {"face_image", {{"type", "string"}, {"description", "Path to high-res front-facing portrait PNG/JPG."}}},
+                    {"min_tex_size", {{"type", "integer"}, {"description", "Minimum UV texture resolution (default: 2048)."}}},
+                    {"feather", {{"type", "number"}, {"description", "C1 elliptical edge feather width (default: 0.26)."}}},
+                    {"match_skin_tone", {{"type", "boolean"}, {"description", "Harmonize portrait skin tint to match neck/body (default: true)."}}},
+                }},
+                {"required", J::array({"input_glb", "output_glb", "face_image"})},
+            }},
+        },
+        {
+            {"name", "forge_anatomy_base"},
+            {"description", "Generate a clean, round-limbed parametric anime/humanoid watertight base mesh directly fitted to calibrated turnaround silhouettes (views.json), with cylindrical A-pose arms, clean oval head + separate hair shell, hollow skirt recess, and grafted 5-fingered hands & feet."},
+            {"inputSchema", {
+                {"type", "object"},
+                {"properties", {
+                    {"views_json", {{"type", "string"}, {"description", "Path to calibrated views.json with turnaround images."}}},
+                    {"output_glb", {{"type", "string"}, {"description", "Output watertight parametric base .glb."}}},
+                    {"style", {{"type", "string"}, {"enum", J::array({"anime", "realistic"})}, {"description", "Character proportion style (default: anime)."}}},
+                    {"foot_style", {{"type", "string"}, {"enum", J::array({"slipper", "bare", "boot"})}, {"description", "Footwear style (default: slipper)."}}},
+                    {"digits", {{"type", "integer"}, {"description", "Separated digits per hand (default: 5)."}}},
+                    {"include_hair_shell", {{"type", "boolean"}, {"description", "Fit separate hair volume shell above/behind face oval (default: true)."}}},
+                    {"hollow_skirt", {{"type", "boolean"}, {"description", "Carve hollow underside recess under flared garment hem (default: true)."}}},
+                }},
+                {"required", J::array({"views_json", "output_glb"})},
+            }},
+        },
+        {
+            {"name", "forge_trellis_shape"},
+            {"description", "Run Forge Ultimate's native zero-Python C++20/Metal/CUDA TRELLIS.2-4B 3D foundation shape generator from front (+ optional rear) turnaround crops with automatic view registration, silhouette alignment, and Forge Inspector repair."},
+            {"inputSchema", {
+                {"type", "object"},
+                {"properties", {
+                    {"front_image", {{"type", "string"}, {"description", "Front character image crop."}}},
+                    {"rear_image", {{"type", "string"}, {"description", "Optional rear character image crop for dual-view 3D reconstruction."}}},
+                    {"output_glb", {{"type", "string"}, {"description", "Output high-detail watertight sculpted .glb."}}},
+                    {"views_json", {{"type", "string"}, {"description", "Optional views.json for automatic scale/pose registration."}}},
+                    {"weights_dir", {{"type", "string"}, {"description", "TRELLIS.2 weights directory or 'auto' (default: auto)."}}},
+                    {"dinov3_path", {{"type", "string"}, {"description", "DINOv3 safetensors path or 'auto' (default: auto)."}}},
+                    {"height_m", {{"type", "number"}, {"description", "Target character height in meters (default: 1.66)."}}},
+                    {"paint", {{"type", "boolean"}, {"description", "Also paint textures from views.json (default: false)."}}},
+                }},
+                {"required", J::array({"front_image", "output_glb"})},
             }},
         },
         {

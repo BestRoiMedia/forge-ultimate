@@ -1695,8 +1695,66 @@ nlohmann::json paintFromReference(const std::string& inputPath, const nlohmann::
                     };
                     check(x + step, y, 1.f), check(x, y + step, 1.f), check(x + step, y + step, 1.414f), check(x - step, y + step, 1.414f);
                 }
+        // Cel-outline silhouette rim guard: dark ink outlines (1..3.8 px inside `!figure`) would otherwise stretch
+        // sideways across grazing inner legs, inner arms, and finger flanks. Detect dark outline pixels strictly
+        // on the outer silhouette (`d <= 3.8 px`) that are much darker than the interior skin/cloth behind them,
+        // zero them, and run a short 2.2-px feather ramp so inner thighs/arms stay silky clean while hair/eyes/lace stay sharp!
+        std::vector<uint8_t> inkRim(nPx, 0);
+        {
+            const float inkBand = 3.8f * s.pxScale;
+            const int probeR = std::max(3, int(std::lround(5.0f * s.pxScale)));
+            for (int y = 0; y < ch; ++y)
+                for (int x = 0; x < cw; ++x) {
+                    const size_t k = size_t(y) * size_t(cw) + size_t(x);
+                    const float d0 = s.edgeFeather[k];
+                    if (d0 <= 0.f || d0 > inkBand) continue;
+                    const uint8_t* p = &view.rgba[k * 4];
+                    const float lum = (0.2126f * p[0] + 0.7152f * p[1] + 0.0722f * p[2]) / 255.f;
+                    if (lum > 0.42f) continue;
+                    float maxD = d0;
+                    float fillLum = lum;
+                    for (int dy = -probeR; dy <= probeR; dy += 2) {
+                        const int yy = y + dy;
+                        if (yy < 0 || yy >= ch) continue;
+                        for (int dx = -probeR; dx <= probeR; dx += 2) {
+                            const int xx = x + dx;
+                            if (xx < 0 || xx >= cw) continue;
+                            const size_t nk = size_t(yy) * size_t(cw) + size_t(xx);
+                            const float nd = s.edgeFeather[nk];
+                            if (nd > maxD + 1.5f * s.pxScale) {
+                                maxD = nd;
+                                const uint8_t* np = &view.rgba[nk * 4];
+                                fillLum = (0.2126f * np[0] + 0.7152f * np[1] + 0.0722f * np[2]) / 255.f;
+                            }
+                        }
+                    }
+                    if (fillLum - lum >= 0.14f) inkRim[k] = 1;
+                }
+        }
+        bool anyInk = false;
+        for (size_t k = 0; k < nPx; ++k)
+            if (inkRim[k]) {
+                s.edgeFeather[k] = 0.f;
+                anyInk = true;
+            }
+        if (anyInk) {
+            for (int pass = 0; pass < 2; ++pass)
+                for (int yy = 0; yy < ch; ++yy)
+                    for (int xx = 0; xx < cw; ++xx) {
+                        const int x = pass ? cw - 1 - xx : xx, y = pass ? ch - 1 - yy : yy, step = pass ? 1 : -1;
+                        float& d = s.edgeFeather[size_t(y) * size_t(cw) + size_t(x)];
+                        if (d <= 0.f) continue;
+                        auto check = [&](int ax, int ay, float c) {
+                            const float o = (ax < 0 || ay < 0 || ax >= cw || ay >= ch) ? 0.f : s.edgeFeather[size_t(ay) * size_t(cw) + size_t(ax)];
+                            d = std::min(d, o + c);
+                        };
+                        check(x + step, y, 1.f), check(x, y + step, 1.f), check(x + step, y + step, 1.414f), check(x - step, y + step, 1.414f);
+                    }
+        }
+        const float finalGuard = anyInk ? 0.4f * s.pxScale : edgeGuard;
+        const float finalRamp  = anyInk ? 2.4f * s.pxScale : edgeRamp;
         for (float& d : s.edgeFeather) {
-            const float t = std::clamp((d - edgeGuard) / std::max(0.5f, edgeRamp), 0.f, 1.f);
+            const float t = std::clamp((d - finalGuard) / std::max(0.5f, finalRamp), 0.f, 1.f);
             d = t * t * (3.f - 2.f * t);
         }
 
@@ -2858,7 +2916,7 @@ nlohmann::json paintFromReference(const std::string& inputPath, const nlohmann::
                                 Vec3 q = wPos[v], n = nrm;
                                 if (mirror) q = mirrored(q), n.x = -n.x;
                                 const double facing = dot(n, seen[i].toward);
-                                if (facing < (mirror && seen[i].isLateral ? 0.14 : 0.20)) continue;
+                                if (facing < (mirror && seen[i].isLateral ? 0.18 : 0.30)) continue;
                                 const ReviewCamera& cam = views[i].camera;
                                 const double fx = cam.originX + dot(q, seen[i].right) * cam.pixelsPerMeter - .5;
                                 const double fy = cam.originY - dot(q, cam.up) * cam.pixelsPerMeter - .5;
@@ -2885,7 +2943,7 @@ nlohmann::json paintFromReference(const std::string& inputPath, const nlohmann::
                                 const double tx = fx - ix, ty = fy - iy;
                                 const double feather = bilerpF(seen[i].edgeFeather, k, W, tx, ty);
                                 const double of = bilerpF(seen[i].occlFeather, k, W, tx, ty);
-                                if (feather < 0.55 || of < 0.65) continue;
+                                if (feather < 0.68 || of < 0.68) continue;
                                 double viewW = seen[i].isCardinal ? 2.0 : (0.40 * obGate);
                                 if (seen[i].isLateral && !mirror) viewW *= latCoreFade * latTrust[i];
                                 if (viewW <= 1e-4) continue;
@@ -3061,9 +3119,9 @@ nlohmann::json paintFromReference(const std::string& inputPath, const nlohmann::
                     }
                     wCol = std::move(nextCol);
                 }
-                // Ground deep occluded pockets cleanly using real geometric BVH AO (not uniform hop darkening).
+                // Ground deep occluded pockets cleanly using gentle geometric BVH AO (texelAO carries full occlusion in ORM).
                 for (uint32_t v : filled) {
-                    const double aoMod = 0.78 + 0.22 * std::clamp(double(wAO[v]), 0.0, 1.0);
+                    const double aoMod = 0.89 + 0.11 * std::clamp(double(wAO[v]), 0.0, 1.0);
                     for (int c = 0; c < 3; ++c) wCol[v][size_t(c)] *= aoMod;
                 }
                 // Any disconnected island with zero direct view hits takes the nearest known 3D colour, never neutral grey.
@@ -3464,9 +3522,10 @@ nlohmann::json paintFromReference(const std::string& inputPath, const nlohmann::
                         }
                         if (tiltWeight <= 0)
                             for (int j = 0; j < nSamples; ++j) tiltSum = tiltSum + samples[j].tilt * samples[j].w, tiltWeight += samples[j].w;
-                        // Measure drawing visibility by maxEffVis (facing * cleanGate) rather than steep facing^3.4 total
-                        // so valid grazing front-view cheek/mouth pixels never fall below exemplar threshold when side/oblique views yield!
-                        const double conf = (total > 1e-6) ? (smoothstep01(0.05, 0.18, maxEffVis) * smoothstep01(0.10, 0.62, maxClean)) : 0.0;
+                        // Require clear non-grazing visibility (`maxEffVis >= 0.14..0.36`) before trusting direct drawing pixels,
+                        // and smoothly cross-fade grazing/occluded inner-limb & finger flanks into the clean harmonic base color
+                        // instead of smearing silhouette ink lines sideways!
+                        const double conf = (total > 1e-6) ? (smoothstep01(0.14, 0.36, maxEffVis) * smoothstep01(0.15, 0.65, maxClean)) : 0.0;
                         const bool hitDrawing = conf >= 0.50;
                         const uint8_t newState = inside ? (hitDrawing ? 4 : 3) : (hitDrawing ? 2 : 1);
                         if (newState < done[texel] || (newState == done[texel] && float(conf) <= visConf[texel])) continue;
@@ -3476,7 +3535,9 @@ nlohmann::json paintFromReference(const std::string& inputPath, const nlohmann::
                         for (int c = 0; c < 3; ++c)
                             bOut[c] = float(std::clamp(double(f0[size_t(c)] * cwa + f1[size_t(c)] * cwb + f2[size_t(c)] * cwc), 0.0072, 0.94));
                         if (total > 1e-6) {
-                            for (int c = 0; c < 3; ++c) out[c] = float(std::clamp(finalLin[c], 0.0072, 0.945));
+                            const double drawMix = smoothstep01(0.08, 0.58, conf);
+                            for (int c = 0; c < 3; ++c)
+                                out[c] = float(std::clamp(double(bOut[c]) * (1.0 - drawMix) + finalLin[c] * drawMix, 0.0072, 0.945));
                             if (inside && !wasInside && hitDrawing) ++fromDrawings;
                         } else {
                             for (int c = 0; c < 3; ++c) out[c] = bOut[c];

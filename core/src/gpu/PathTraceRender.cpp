@@ -8,6 +8,7 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -15,6 +16,9 @@
 #include <stdexcept>
 #include <vector>
 #if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -810,21 +814,204 @@ nlohmann::json renderPathTracedGLB(const std::string& inputGlb,
 
     auto tonemapToRGB8 = [&](const std::vector<std::array<float, 3>>& lin) {
         std::vector<uint8_t> rgb(nPix * 3);
+        // Official Khronos glTF 2.0 PBR Neutral tonemapper (preserves skin warmth & artist palette without ACES chalkiness)
+        constexpr float startCompression = 0.8f - 0.04f;
+        constexpr float desaturation = 0.15f;
         for (size_t i = 0; i < nPix; ++i) {
-            for (int c = 0; c < 3; ++c) {
-                const float x = std::max(0.0f, lin[i][size_t(c)]);
-                // ACES filmic tonemapping + sRGB gamma
-                const float mapped = (x * (2.51f * x + 0.03f)) / (x * (2.43f * x + 0.59f) + 0.14f);
-                const float srgb = std::pow(std::clamp(mapped, 0.0f, 1.0f), 1.0f / 2.2f);
-                rgb[i * 3 + size_t(c)] = uint8_t(std::lround(srgb * 255.0f));
+            float r = std::max(0.0f, lin[i][0]);
+            float g = std::max(0.0f, lin[i][1]);
+            float b = std::max(0.0f, lin[i][2]);
+            const float x = std::min(r, std::min(g, b));
+            const float offset = (x < 0.08f) ? (x - 6.25f * x * x) : 0.04f;
+            r -= offset;
+            g -= offset;
+            b -= offset;
+            const float peak = std::max(r, std::max(g, b));
+            if (peak >= startCompression) {
+                const float d = 1.0f - startCompression;
+                const float newPeak = 1.0f - d * d / (peak + d - startCompression);
+                const float s = newPeak / std::max(peak, 1e-6f);
+                r *= s;
+                g *= s;
+                b *= s;
+                const float mixG = 1.0f - 1.0f / (desaturation * (peak - newPeak) + 1.0f);
+                r = r * (1.0f - mixG) + newPeak * mixG;
+                g = g * (1.0f - mixG) + newPeak * mixG;
+                b = b * (1.0f - mixG) + newPeak * mixG;
+            }
+            const float c[3] = {std::clamp(r, 0.0f, 1.0f), std::clamp(g, 0.0f, 1.0f), std::clamp(b, 0.0f, 1.0f)};
+            for (int k = 0; k < 3; ++k) {
+                const float srgb = (c[k] <= 0.0031308f) ? (12.92f * c[k]) : (1.055f * std::pow(c[k], 1.0f / 2.4f) - 0.055f);
+                rgb[i * 3 + size_t(k)] = uint8_t(std::clamp(std::lround(srgb * 255.0f), 0L, 255L));
             }
         }
         return rgb;
     };
 
+    // Retro 3D Cel / Anime Toon Shader (hardware ray-traced AOV albedo + normal + depth + soft GI occlusion
+    // -> crisp 2/3-band sunlit anime cel ramp + rim highlight + dark sepia Sobel depth/normal ink outlines!)
+    auto renderCelToBytes = [&](int& outCh) {
+        outCh = opts.transparentBg ? 4 : 3;
+        std::vector<uint8_t> img(nPix * size_t(outCh), 0);
+        // Sunlit warm-right 3/4 key light direction matching classic Studio Ghibli cel framing
+        const std::array<float, 3> keyDir = {0.42f, 0.58f, 0.70f};
+        const float kl = std::sqrt(keyDir[0] * keyDir[0] + keyDir[1] * keyDir[1] + keyDir[2] * keyDir[2]);
+        const std::array<float, 3> L = {keyDir[0] / kl, keyDir[1] / kl, keyDir[2] / kl};
+        const std::array<float, 3> V = {float(-fwd[0]), float(-fwd[1]), float(-fwd[2])};
+        // Identify floor vs subject pixels using world normal (flat ground plane has ny > 0.995 & low albedo)
+        std::vector<uint8_t> isSubj(nPix, 0);
+        for (size_t i = 0; i < nPix; ++i) {
+            const float d = normalDepthVec[i][3];
+            if (d <= 0.0f) continue;
+            const bool isFloor = opts.groundCatcher && normalDepthVec[i][1] > 0.996f &&
+                                 std::abs(albedoVec[i][0] - 0.14f) < 0.025f &&
+                                 std::abs(albedoVec[i][1] - 0.145f) < 0.025f;
+            if (!isFloor) isSubj[i] = 1;
+        }
+        // Compute crisp anti-aliased Sobel silhouette + normal-discontinuity ink line map
+        std::vector<float> inkMask(nPix, 0.0f);
+        if (opts.celOutlinePx > 0.05) {
+            const int rad = std::clamp(int(std::lround(opts.celOutlinePx)), 1, 3);
+            const float depthScale = std::max(0.08f, float(diag) * 0.028f);
+            for (int y = rad; y + rad < H; ++y) {
+                for (int x = rad; x + rad < W; ++x) {
+                    const size_t i = size_t(y) * size_t(W) + size_t(x);
+                    const float d0 = normalDepthVec[i][3];
+                    const bool fg0 = isSubj[i] != 0;
+                    if (!fg0) {
+                        // Draw outer silhouette ink 1 px outside subject for crisp hand-drawn line
+                        bool touchesSubj = false;
+                        for (int dy = -rad; dy <= rad && !touchesSubj; ++dy)
+                            for (int dx = -rad; dx <= rad; ++dx)
+                                if (dx * dx + dy * dy <= rad * rad + 1 && isSubj[size_t(y + dy) * size_t(W) + size_t(x + dx)]) {
+                                    touchesSubj = true;
+                                    break;
+                                }
+                        if (touchesSubj) inkMask[i] = 0.88f;
+                        continue;
+                    }
+                    const float nx0 = normalDepthVec[i][0], ny0 = normalDepthVec[i][1], nz0 = normalDepthVec[i][2];
+                    float maxDepthJump = 0.0f;
+                    float minNormDot = 1.0f;
+                    for (int dy = -1; dy <= 1; ++dy) {
+                        for (int dx = -1; dx <= 1; ++dx) {
+                            if (dx == 0 && dy == 0) continue;
+                            const size_t ni = size_t(y + dy) * size_t(W) + size_t(x + dx);
+                            if (!isSubj[ni]) {
+                                maxDepthJump = std::max(maxDepthJump, depthScale * 2.5f);
+                                continue;
+                            }
+                            const float dn = normalDepthVec[ni][3];
+                            if (dn > d0) maxDepthJump = std::max(maxDepthJump, dn - d0);
+                            const float dotN = nx0 * normalDepthVec[ni][0] + ny0 * normalDepthVec[ni][1] + nz0 * normalDepthVec[ni][2];
+                            minNormDot = std::min(minNormDot, dotN);
+                        }
+                    }
+                    const float dEdge = std::clamp((maxDepthJump / depthScale - 0.55f) / 0.85f, 0.0f, 1.0f);
+                    // Only trace crisp crease lines (sharp fold > ~58 deg) so smooth face/cheeks stay completely clean!
+                    const float nEdge = std::clamp((0.52f - minNormDot) / 0.34f, 0.0f, 1.0f) * 0.55f;
+                    inkMask[i] = std::clamp(std::max(dEdge, nEdge), 0.0f, 1.0f);
+                }
+            }
+        }
+        // Dark sepia vintage cel ink color (#3A2721 in sRGB)
+        const float inkRGB[3] = {58.0f / 255.0f, 39.0f / 255.0f, 33.0f / 255.0f};
+        const float bgRGB[3]  = {242.0f / 255.0f, 240.0f / 255.0f, 234.0f / 255.0f}; // warm animation paper
+        const int bands = std::clamp(opts.celBands, 2, 3);
+        for (size_t i = 0; i < nPix; ++i) {
+            const bool fg = isSubj[i] != 0;
+            const float ink = inkMask[i];
+            float outRGB[3] = {bgRGB[0], bgRGB[1], bgRGB[2]};
+            float alpha = 0.0f;
+            if (fg) {
+                alpha = 1.0f;
+                // Exact sRGB conversion so artist's base palette matches byte-for-byte
+                float baseSrgb[3];
+                for (int c = 0; c < 3; ++c) {
+                    const float lin = std::clamp(albedoVec[i][size_t(c)], 0.0f, 1.0f);
+                    baseSrgb[c] = (lin <= 0.0031308f) ? (12.92f * lin) : (1.055f * std::pow(lin, 1.0f / 2.4f) - 0.055f);
+                }
+                const float nx = normalDepthVec[i][0], ny = normalDepthVec[i][1], nz = normalDepthVec[i][2];
+                const float ndl = nx * L[0] + ny * L[1] + nz * L[2];
+                const float ndv = std::clamp(nx * V[0] + ny * V[1] + nz * V[2], 0.0f, 1.0f);
+                // Keep soft crevice occlusion very gentle so anime faces and skin stay luminous (never grey/muddy)
+                const float albLum = std::max(0.05f, 0.2126f * albedoVec[i][0] + 0.7152f * albedoVec[i][1] + 0.0722f * albedoVec[i][2]);
+                const float radLum = 0.2126f * finalLinear[i][0] + 0.7152f * finalLinear[i][1] + 0.0722f * finalLinear[i][2];
+                const float occ = std::clamp(radLum / (albLum * 0.95f), 0.45f, 1.10f);
+                const float shadeVal = ndl * 0.86f + (occ - 0.65f) * 0.14f;
+
+                // Hue-preserving anime cel ramp:
+                //  - Shadow: warm rose-peach cel shade [0.90, 0.82, 0.80] (matches real anime skin shadows, never ashy grey)
+                //  - Lit:    exact [1.00, 1.00, 1.00] base palette (zero red-channel clipping / yellowing!)
+                //  - Key hi: gentle paper-lift toward white without distorting hue
+                float tint[3];
+                float hiLift = 0.0f;
+                if (bands == 2) {
+                    const float tLit = std::clamp((shadeVal - 0.02f) / 0.14f, 0.0f, 1.0f);
+                    const float s = tLit * tLit * (3.0f - 2.0f * tLit);
+                    tint[0] = 0.90f * (1.0f - s) + 1.00f * s;
+                    tint[1] = 0.82f * (1.0f - s) + 1.00f * s;
+                    tint[2] = 0.80f * (1.0f - s) + 1.00f * s;
+                } else {
+                    const float tMid = std::clamp((shadeVal + 0.06f) / 0.16f, 0.0f, 1.0f);
+                    const float tHi  = std::clamp((shadeVal - 0.52f) / 0.18f, 0.0f, 1.0f);
+                    const float sMid = tMid * tMid * (3.0f - 2.0f * tMid);
+                    const float sHi  = tHi * tHi * (3.0f - 2.0f * tHi);
+                    tint[0] = 0.90f + 0.10f * sMid;
+                    tint[1] = 0.82f + 0.18f * sMid;
+                    tint[2] = 0.80f + 0.20f * sMid;
+                    hiLift = 0.09f * sHi;
+                }
+                // Subtle hue-safe sunlit Fresnel rim on grazing lit edges
+                const float rim = std::pow(1.0f - ndv, 3.8f) * std::clamp(ndl + 0.25f, 0.0f, 1.0f) * 0.12f;
+                const float lift = std::min(0.20f, hiLift + rim);
+                for (int c = 0; c < 3; ++c) {
+                    const float shaded = baseSrgb[c] * tint[c];
+                    outRGB[c] = std::clamp(shaded + (1.0f - shaded) * lift, 0.0f, 1.0f);
+                }
+                // Blend crisp dark sepia cel ink contour
+                for (int c = 0; c < 3; ++c) outRGB[c] = outRGB[c] * (1.0f - ink) + inkRGB[c] * ink;
+            } else if (ink > 0.05f) {
+                alpha = ink;
+                for (int c = 0; c < 3; ++c)
+                    outRGB[c] = opts.transparentBg ? inkRGB[c] : (bgRGB[c] * (1.0f - ink) + inkRGB[c] * ink);
+            } else if (!opts.transparentBg && opts.groundCatcher && normalDepthVec[i][3] > 0.0f) {
+                // Soft warm studio ground contact shadow under the character on animation paper!
+                const float radLum = 0.2126f * finalLinear[i][0] + 0.7152f * finalLinear[i][1] + 0.0722f * finalLinear[i][2];
+                const float shadowF = std::clamp(radLum / 0.16f, 0.68f, 1.0f);
+                outRGB[0] = bgRGB[0] * (0.10f + 0.90f * shadowF);
+                outRGB[1] = bgRGB[1] * (0.06f + 0.94f * shadowF);
+                outRGB[2] = bgRGB[2] * (0.08f + 0.92f * shadowF);
+            }
+            for (int c = 0; c < 3; ++c)
+                img[i * size_t(outCh) + size_t(c)] = uint8_t(std::clamp(std::lround(outRGB[c] * 255.0f), 0L, 255L));
+            if (outCh == 4)
+                img[i * size_t(outCh) + 3] = uint8_t(std::clamp(std::lround(alpha * 255.0f), 0L, 255L));
+        }
+        return img;
+    };
+
     if (!outputPng.empty()) {
         if (const auto p = fs::path(outputPng).parent_path(); !p.empty()) fs::create_directories(p);
-        writeReviewPNG(outputPng, W, H, 3, tonemapToRGB8(finalLinear));
+        if (opts.style == "cel") {
+            int ch = 3;
+            auto celBytes = renderCelToBytes(ch);
+            writeReviewPNG(outputPng, W, H, ch, celBytes);
+        } else if (opts.transparentBg) {
+            auto rgb = tonemapToRGB8(finalLinear);
+            std::vector<uint8_t> rgba(nPix * 4);
+            for (size_t i = 0; i < nPix; ++i) {
+                rgba[i * 4 + 0] = rgb[i * 3 + 0];
+                rgba[i * 4 + 1] = rgb[i * 3 + 1];
+                rgba[i * 4 + 2] = rgb[i * 3 + 2];
+                const bool isFloor = opts.groundCatcher && normalDepthVec[i][1] > 0.996f &&
+                                     std::abs(albedoVec[i][0] - 0.14f) < 0.025f;
+                rgba[i * 4 + 3] = (normalDepthVec[i][3] > 0.0f && !isFloor) ? 255 : 0;
+            }
+            writeReviewPNG(outputPng, W, H, 4, rgba);
+        } else {
+            writeReviewPNG(outputPng, W, H, 3, tonemapToRGB8(finalLinear));
+        }
     }
 
     if (!opts.pictureDir.empty()) {

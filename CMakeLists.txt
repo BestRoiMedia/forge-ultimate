@@ -199,6 +199,9 @@ set(FORGE_CORE_SOURCES
   core/src/StandIn.cpp
   core/src/ShadowLift.cpp
   core/src/GameWeight.cpp
+  core/src/AnatomyGraft.cpp
+  core/src/DepthHull.cpp
+  core/src/AnatomyBase.cpp
   core/src/RigReady.cpp
   core/src/ReferenceMarkup.cpp
   core/src/ReferencePairRegistration.cpp

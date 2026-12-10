@@ -54,14 +54,14 @@ int main(int argc, char** argv) {
         check(resp.has_value() && resp->at("id") == "ping-1" && resp->at("result").is_object(), "ping ok");
     }
 
-    // 4. tools/list contains all 12 core Forge Ultimate tools with valid schemas
+    // 4. tools/list contains all 18 core Forge Ultimate tools with valid schemas
     {
         auto resp = forge::handleMcpMessage(
             {{"jsonrpc", "2.0"}, {"id", 2}, {"method", "tools/list"}}, cfg);
         check(resp.has_value(), "tools/list responds");
         const auto& tools = resp->at("result").at("tools");
-        check(tools.is_array() && tools.size() == 13, "expected 13 MCP tools");
-        bool hasSegment = false, hasRig = false, hasNedo = false, hasExport = false, hasGltfVal = false, hasNormalsFit = false;
+        check(tools.is_array() && tools.size() == 18, "expected 18 MCP tools");
+        bool hasSegment = false, hasRig = false, hasNedo = false, hasExport = false, hasGltfVal = false, hasNormalsFit = false, hasAnatomyGraft = false, hasDepthHull = false, hasFaceProject = false, hasAnatomyBase = false, hasTrellis = false;
         for (const auto& t : tools) {
             check(t.contains("name") && t.contains("description") && t.contains("inputSchema"),
                   "each tool has name, description, inputSchema");
@@ -72,8 +72,13 @@ int main(int argc, char** argv) {
             if (n == "forge_engine_export") hasExport = true;
             if (n == "forge_validate_gltf") hasGltfVal = true;
             if (n == "forge_normals_fit") hasNormalsFit = true;
+            if (n == "forge_anatomy_graft") hasAnatomyGraft = true;
+            if (n == "forge_depth_hull") hasDepthHull = true;
+            if (n == "forge_face_project") hasFaceProject = true;
+            if (n == "forge_anatomy_base") hasAnatomyBase = true;
+            if (n == "forge_trellis_shape") hasTrellis = true;
         }
-        check(hasSegment && hasRig && hasNedo && hasExport && hasGltfVal && hasNormalsFit, "all flagship tools listed");
+        check(hasSegment && hasRig && hasNedo && hasExport && hasGltfVal && hasNormalsFit && hasAnatomyGraft && hasDepthHull && hasFaceProject && hasAnatomyBase && hasTrellis, "all flagship tools listed");
     }
 
     // 5. Error contracts: unknown method, invalid params, unknown tool, recursive mcp block

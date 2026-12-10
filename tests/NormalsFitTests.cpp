@@ -269,6 +269,38 @@ int main() {
     requireTrue(pngFront0 - pngFront1 > 0.008, "PNG normal+depth dent moves front in by > 8 mm");
     requireTrue(std::abs(pngBack1 - back0) < 0.01, "PNG unseen back stays within 1 cm");
 
+    // Third contract: regional map authority locks protected regions (e.g. handsFeetWeight = 0.0 keeps lower foot band anchored)
+    {
+        ForgeScene scReg;
+        ForgeSceneLayer layerReg;
+        layerReg.name = "ball";
+        layerReg.mesh = quadSphere(r, 16, 32);
+        multiresAddLevels(layerReg.mesh, 2);
+        scReg.layers.push_back(std::move(layerReg));
+        std::vector<Vec3> origPos = scReg.layers[0].mesh.positions;
+        NormalsFitOptions oReg = o;
+        oReg.handsFeetWeight = 0.0;
+        oReg.faceWeight = 0.25;
+        oReg.innerLimbWeight = 0.25;
+        const json repReg = normalsFit(scReg, "ball", views, pngDir.string(), oReg);
+        requireTrue(repReg["passes"].size() == 2, "regional authority pass runs through both levels");
+        // Check that lower extremity band (yFrac <= 0.07) moved dramatically less than the unprotected front center
+        double maxFootDisp = 0.0;
+        double maxBodyDisp = 0.0;
+        for (size_t i = 0; i < origPos.size(); ++i) {
+            const double yFrac = (origPos[i].y + r) / (2.0 * r);
+            const Vec3 d{scReg.layers[0].mesh.positions[i].x - origPos[i].x,
+                         scReg.layers[0].mesh.positions[i].y - origPos[i].y,
+                         scReg.layers[0].mesh.positions[i].z - origPos[i].z};
+            const double disp = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+            if (yFrac <= 0.06) maxFootDisp = std::max(maxFootDisp, disp);
+            if (yFrac >= 0.42 && yFrac <= 0.58 && origPos[i].z > 0.14) maxBodyDisp = std::max(maxBodyDisp, disp);
+        }
+        std::cout << "Regional authority: footDisp=" << (maxFootDisp * 1000.0) << " mm, bodyDisp=" << (maxBodyDisp * 1000.0) << " mm\n";
+        requireTrue(maxBodyDisp > 0.008, "regional authority still sculpts unprotected body zone (> 8 mm)");
+        requireTrue(maxFootDisp < maxBodyDisp * 0.35, "regional authority keeps handsFeetWeight=0 foot zone strongly anchored");
+    }
+
     std::cout << "normals fit contract: " << step << " checks passed\n";
     return 0;
 }

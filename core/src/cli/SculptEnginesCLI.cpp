@@ -19,6 +19,9 @@
 #include "forge/ai/Engine.hpp"
 #include "forge/ReferenceReview.hpp"
 #include "forge/GameWeight.hpp"
+#include "forge/AnatomyGraft.hpp"
+#include "forge/DepthHull.hpp"
+#include "forge/AnatomyBase.hpp"
 #include "forge/ReferenceCompleteness.hpp"
 #include "forge/ReferenceFinish.hpp"
 #include "forge/ReferenceHull.hpp"
@@ -974,7 +977,7 @@ void registerSculptLevelsHook() { static RegisterSculptLevels once; }
 std::optional<int> sculptEnginesCommand(int argc, char** argv) {
     if (argc < 2) return std::nullopt;
     const std::string cmd = argv[1];
-    static const std::vector<std::string> verbs = {"tessimate", "density", "density-remesh", "stage3-refine", "kiln-refine", "articulation-refine", "integrity-gate", "auto-rig-refine", "animation-audit", "engine-export", "segment-mesh", "nedo-cloth", "inspect", "levels", "project", "sculpt-layer", "bake-levels", "separate-parts", "attach-map", "normals-fit", "flex-dual-remesh", "field-mesh", "image-shape", "tiled-shape", "trellis-shape", "sheet-normals", "vox-import", "vox-export", "vox-sculpt", "vox-render"};
+    static const std::vector<std::string> verbs = {"tessimate", "density", "density-remesh", "stage3-refine", "kiln-refine", "articulation-refine", "integrity-gate", "auto-rig-refine", "animation-audit", "engine-export", "segment-mesh", "nedo-cloth", "inspect", "levels", "project", "sculpt-layer", "bake-levels", "separate-parts", "attach-map", "normals-fit", "anatomy-graft", "depth-hull", "face-project", "anatomy-base", "flex-dual-remesh", "field-mesh", "image-shape", "tiled-shape", "trellis-shape", "sheet-normals", "vox-import", "vox-export", "vox-sculpt", "vox-render"};
     if (std::find(verbs.begin(), verbs.end(), cmd) == verbs.end()) return std::nullopt;
     try {
         if (cmd == "tessimate") {
@@ -1926,8 +1929,36 @@ std::optional<int> sculptEnginesCommand(int argc, char** argv) {
                 else if (k == "--inspect-tier2-thresh") inspectTier2Thresh = std::stod(v);
                 else throw std::invalid_argument(std::string("trellis-shape: unknown option ") + k + "\n" + usage);
             }
+            // Auto-discover local TRELLIS.2 & DINOv3 weights when `--weights auto` or omitted
+            auto findTrellisDir = [&]() -> std::string {
+                std::vector<fs::path> cands;
+                if (const char* env = std::getenv("FORGE_TRELLIS_WEIGHTS"); env && *env) cands.emplace_back(env);
+                if (const char* home = std::getenv("HOME"); home && *home) {
+                    cands.push_back(fs::path(home) / ".cache/forge-ultimate/trellis");
+                    cands.push_back(fs::path(home) / "Desktop/work/Games/_research/trellis_teardown/weights");
+                }
+#ifdef FORGE_SOURCE_DIR
+                cands.push_back(fs::path(FORGE_SOURCE_DIR) / "models/trellis");
+                cands.push_back(fs::path(FORGE_SOURCE_DIR).parent_path().parent_path() / "_research/trellis_teardown/weights");
+#endif
+                for (const auto& c : cands) {
+                    if (fs::exists(c / "pipeline.json") || fs::exists(c / "ckpts/ss_flow_img_dit_1_3B_64_bf16.safetensors"))
+                        return c.string();
+                }
+                return "";
+            };
+            if (fromRaw.empty() && (to.weightsDir.empty() || to.weightsDir == "auto")) {
+                to.weightsDir = findTrellisDir();
+            }
+            if (fromRaw.empty() && (to.dinov3.empty() || to.dinov3 == "auto") && !to.weightsDir.empty()) {
+                for (const fs::path& c : {fs::path(to.weightsDir) / "dinov3-vitl16/model.safetensors",
+                                          fs::path(to.weightsDir) / "dinov3/model.safetensors",
+                                          fs::path(to.weightsDir).parent_path() / "dinov3-vitl16/model.safetensors"}) {
+                    if (fs::exists(c)) { to.dinov3 = c.string(); break; }
+                }
+            }
             if (fromRaw.empty() && (to.weightsDir.empty() || to.dinov3.empty()))
-                throw std::invalid_argument("trellis-shape: --weights and --dinov3 are required (unless --from-raw is supplied)");
+                throw std::invalid_argument("trellis-shape: --weights and --dinov3 are required (or set FORGE_TRELLIS_WEIGHTS / install under ~/.cache/forge-ultimate/trellis)");
             if (reliefGain < 0.0) reliefGain = to.guideGlb.empty() ? 0.42 : 0.40;
             // Painting & conditioning work whenever --views is supplied (with OR without --guide, thanks to auto-registration!)
             paint = paint && !views.empty();
@@ -2273,11 +2304,13 @@ std::optional<int> sculptEnginesCommand(int argc, char** argv) {
             return 0;
         }
         if (cmd == "normals-fit") {
-            const Args a = parse(argc, argv, 2, {"--top-only", "--flip-normal-y", "--depth-dark-near"});
+            const Args a = parse(argc, argv, 2, {"--top-only", "--flip-normal-y", "--depth-dark-near", "--dominant-view-blend", "--protect-extremities"});
             if (a.mesh.empty() || a.get("--views").empty() || a.get("--normals").empty())
                 throw std::invalid_argument("Usage: normals-fit IN.glb OUT.glb --mesh LAYER --views VIEWS.json --normals DIR "
-                                            "[--iterations 30] [--strength 1] [--max-move-mm 40] [--from-level 1] [--top-only] "
-                                            "[--flip-normal-y] [--depth-dark-near]");
+                                            "[--iterations 120] [--strength 1] [--max-move-mm 40] [--from-level 1] [--top-only] "
+                                            "[--flip-normal-y] [--depth-dark-near] [--protect-extremities] "
+                                            "[--hands-feet-weight 1.0] [--face-weight 1.0] [--inner-limb-weight 1.0] "
+                                            "[--dominant-view-blend] [--silhouette-erode-px 0] [--anchor-length-m 0]");
             if (fs::absolute(a.in) == fs::absolute(a.out)) throw std::invalid_argument("choose an output path other than the input");
             ForgeScene sc = ForgeScene::loadGLB(a.in);
             std::ifstream vf(a.get("--views"));
@@ -2308,12 +2341,95 @@ std::optional<int> sculptEnginesCommand(int argc, char** argv) {
             o.throughLevels = !a.has("--top-only");
             o.flipNormalY = a.has("--flip-normal-y");
             o.depthBrightIsNear = !a.has("--depth-dark-near");
+            o.anchorLengthM = std::stod(a.get("--anchor-length-m", "0"));
+            const bool protect = a.has("--protect-extremities");
+            o.dominantViewBlend = a.has("--dominant-view-blend");
+            o.silhouetteErodePx = std::stoi(a.get("--silhouette-erode-px", protect ? "1" : "0"));
+            o.handsFeetWeight = std::stod(a.get("--hands-feet-weight", protect ? "0.08" : "1.0"));
+            o.faceWeight = std::stod(a.get("--face-weight", protect ? "0.90" : "1.0"));
+            o.innerLimbWeight = std::stod(a.get("--inner-limb-weight", protect ? "0.30" : "1.0"));
             J rep = normalsFit(sc, a.mesh, views, a.get("--normals"), o);
             const std::string staged = a.out + ".staged.glb";
             if (const auto parent = fs::path(a.out).parent_path(); !parent.empty()) fs::create_directories(parent);
             sc.saveGLB(staged);
             forge::renameReplacing(staged, a.out);
             rep["out"] = a.out;
+            std::cout << rep.dump(2) << "\n";
+            return 0;
+        }
+        if (cmd == "anatomy-graft") {
+            const Args a = parse(argc, argv, 2, {"--no-hands", "--no-feet"});
+            if (fs::absolute(a.in) == fs::absolute(a.out))
+                throw std::invalid_argument("choose an output path other than the input");
+            forge::AnatomyGraftOptions o;
+            o.meshLayer = a.get("--mesh", "character");
+            o.graftHands = !a.has("--no-hands");
+            o.graftFeet = !a.has("--no-feet");
+            o.digits = std::stoi(a.get("--digits", "5"));
+            o.footStyle = a.get("--foot-style", "slipper");
+            o.fingerCurlDeg = std::stod(a.get("--finger-curl-deg", "14.0"));
+            o.fingerSpreadDeg = std::stod(a.get("--finger-spread-deg", "5.5"));
+            o.handScale = std::stod(a.get("--hand-scale", "1.0"));
+            o.footScale = std::stod(a.get("--foot-scale", "1.0"));
+            J rep = forge::anatomyGraftGLB(a.in, a.out, o);
+            std::cout << rep.dump(2) << "\n";
+            return 0;
+        }
+        if (cmd == "depth-hull") {
+            const Args a = parse(argc, argv, 2, {"--depth-dark-near", "--no-deslab-arms", "--no-round-corners", "--no-depth-carve"});
+            if (a.get("--views").empty())
+                throw std::invalid_argument("Usage: depth-hull IN.glb OUT.glb --views VIEWS.json [--maps DIR] [--mesh character] "
+                                            "[--arm-aspect 0.96] [--corner-round 0.65] [--depth-carve 0.55] [--smooth 12] [--depth-dark-near]");
+            if (fs::absolute(a.in) == fs::absolute(a.out))
+                throw std::invalid_argument("choose an output path other than the input");
+            forge::DepthHullOptions o;
+            o.meshLayer = a.get("--mesh", "character");
+            o.depthBrightIsNear = !a.has("--depth-dark-near");
+            o.deslabArms = !a.has("--no-deslab-arms");
+            o.roundBoxCorners = !a.has("--no-round-corners");
+            o.carveDepthEnvelope = !a.has("--no-depth-carve");
+            o.armAspectRatio = std::stod(a.get("--arm-aspect", "0.96"));
+            o.cornerRoundStrength = std::stod(a.get("--corner-round", "0.65"));
+            o.depthCarveStrength = std::stod(a.get("--depth-carve", "0.55"));
+            o.smoothPasses = std::stoi(a.get("--smooth", "12"));
+            J rep = forge::depthCarveGLB(a.in, a.out, a.get("--views"), a.get("--maps", a.get("--normals")), o);
+            std::cout << rep.dump(2) << "\n";
+            return 0;
+        }
+        if (cmd == "face-project") {
+            const Args a = parse(argc, argv, 2, {"--no-match-skin"});
+            if (a.get("--face").empty())
+                throw std::invalid_argument("Usage: face-project IN.glb OUT.glb --face PORTRAIT.png [--y-min-frac 0.822] "
+                                            "[--y-max-frac 0.935] [--half-w-frac 0.056] [--feather 0.26] [--min-tex-size 2048] "
+                                            "[--scale-x 1.0] [--scale-y 1.0] [--offset-y 0.0] [--no-match-skin]");
+            if (fs::absolute(a.in) == fs::absolute(a.out))
+                throw std::invalid_argument("choose an output path other than the input");
+            forge::FaceProjectOptions o;
+            o.yMinFrac = std::stod(a.get("--y-min-frac", "0.822"));
+            o.yMaxFrac = std::stod(a.get("--y-max-frac", "0.935"));
+            o.halfWidthFrac = std::stod(a.get("--half-w-frac", "0.056"));
+            o.minNormalZ = std::stod(a.get("--min-normal-z", "0.28"));
+            o.feather = std::stod(a.get("--feather", "0.26"));
+            o.matchSkinTone = !a.has("--no-match-skin");
+            o.minTexSize = std::stoi(a.get("--min-tex-size", "2048"));
+            o.scaleX = std::stod(a.get("--scale-x", "1.0"));
+            o.scaleY = std::stod(a.get("--scale-y", "1.0"));
+            o.offsetY = std::stod(a.get("--offset-y", "0.0"));
+            J rep = forge::projectFaceCloseupGLB(a.in, a.out, a.get("--face"), o);
+            std::cout << rep.dump(2) << "\n";
+            return 0;
+        }
+        if (cmd == "anatomy-base") {
+            const Args a = parse(argc, argv, 2, {"--no-hair", "--no-hollow-skirt"});
+            forge::AnatomyBaseOptions o;
+            o.meshLayer = a.get("--mesh", "character");
+            o.style = a.get("--style", "anime");
+            o.footStyle = a.get("--foot-style", "slipper");
+            o.digits = std::stoi(a.get("--digits", "5"));
+            o.includeHairShell = !a.has("--no-hair");
+            o.hollowSkirt = !a.has("--no-hollow-skirt");
+            o.heightM = std::stod(a.get("--height-m", "0.0"));
+            J rep = forge::buildAnatomyBaseGLB(a.in, a.out, o);
             std::cout << rep.dump(2) << "\n";
             return 0;
         }

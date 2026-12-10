@@ -2306,6 +2306,11 @@ nlohmann::json buildTemplateRigGLB(const std::string& inputGlb,
                 }
 
                 // Region 0: Core Body (skin & muscles -> DQS skeletal deformation)
+                // Enforce strict bilateral L/R limb isolation so close legs/feet/hands NEVER grab opposite-side bones!
+                const int vSide = (vp.x >= cx + 0.004 * H) ? +1 : ((vp.x <= cx - 0.004 * H) ? -1 : 0);
+                const bool inLowerLegs = (vp.y < hipsRefY - 0.035 * H);
+                const bool belowMidThigh = (vp.y < hipsRefY - 0.14 * H);
+                const bool inLateralArm = (std::fabs(vp.x - cx) > 0.155 * H) && (vp.y > hipsRefY - 0.16 * H);
                 std::vector<std::pair<double, uint16_t>> cand;
                 cand.reserve(nj);
                 for (size_t j = 0; j < nj; ++j) {
@@ -2314,13 +2319,29 @@ nlohmann::json buildTemplateRigGLB(const std::string& inputGlb,
                         const Vec3& hp = (jSide[j] >= 0) ? lHandP : rHandP;
                         if (vLen(vSub(vp, hp)) > maxFingerReach) continue; // fingers NEVER grab thighs/hips/torso!
                     }
+                    // Strict bilateral L/R isolation on separated legs, feet, toes, and lateral arms/hands!
+                    if (vSide != 0 && jSide[j] == -vSide && (inLowerLegs || inLateralArm || std::fabs(vp.x - cx) > 0.06 * H))
+                        continue;
+                    // Prevent lower legs/ankles/feet from being pulled by torso/arm/hand bones, and arms from pulling on legs!
+                    const std::string& jn = joints[j].name;
+                    const bool isLegBone = (jn.find("Leg") != std::string::npos || jn.find("Foot") != std::string::npos ||
+                                            jn.find("Toe") != std::string::npos || jn.find("thigh") != std::string::npos ||
+                                            jn.find("calf") != std::string::npos || jn.find("foot") != std::string::npos);
+                    const bool isArmBone = (jn.find("Arm") != std::string::npos || jn.find("Hand") != std::string::npos ||
+                                            jn.find("Shoulder") != std::string::npos || jDigitFam[j] >= 0);
+                    if (belowMidThigh && !isLegBone && std::fabs(vp.x - cx) < 0.155 * H) continue;
+                    if (inLateralArm && isLegBone) continue;
+                    if (inLowerLegs && std::fabs(vp.x - cx) < 0.155 * H && isArmBone) continue;
+
                     const Vec3 a = boneSegs[j].first, b = boneSegs[j].second;
                     const Vec3 ab = vSub(b, a);
                     const double l2 = vLen2(ab);
                     const double t = l2 > 1e-12 ? std::clamp(vDot(vSub(vp, a), ab) / l2, 0.0, 1.0) : 0.0;
                     const double d = vLen(vSub(vp, vAdd(a, vScale(ab, t))));
-                    const double eps = (jDigitFam[j] >= 0) ? (0.004 * H) : (0.018 * H);
-                    const double w = 1.0 / std::pow(d + eps, 4.0);
+                    const double eps = (jDigitFam[j] >= 0) ? (0.004 * H)
+                                     : (belowMidThigh || inLateralArm ? (0.011 * H) : (0.016 * H));
+                    const double pwr = (belowMidThigh || inLateralArm) ? 5.0 : 4.0;
+                    const double w = 1.0 / std::pow(d + eps, pwr);
                     cand.push_back({w, uint16_t(j)});
                 }
                 std::sort(cand.rbegin(), cand.rend());
@@ -2330,6 +2351,7 @@ nlohmann::json buildTemplateRigGLB(const std::string& inputGlb,
                 std::vector<std::pair<double, uint16_t>> filt;
                 filt.reserve(4);
                 for (const auto& c : cand) {
+                    if (domSide != 0 && jSide[c.second] == -domSide) continue; // NEVER mix Left & Right limb bones!
                     if (domFam >= 0) {
                         const int cf = jDigitFam[c.second];
                         const bool sameHand = (domSide > 0 && int(c.second) == jLHandIdx) || (domSide < 0 && int(c.second) == jRHandIdx);

@@ -2307,6 +2307,10 @@ std::optional<nlohmann::json> blenderSessionCommand(const nlohmann::json& q) {
         opts.exrPath = q.value("exr", "");
         opts.exrBits = q.value("exr_bits", 16);
         opts.pictureDir = q.value("pictures", "");
+        opts.style = q.value("style", std::string("pbr"));
+        opts.celBands = q.value("cel_bands", 3);
+        opts.celOutlinePx = q.value("cel_outline_px", 1.5);
+        opts.transparentBg = q.value("transparent_bg", false);
         J rep = renderPathTracedGLB(inPath, staged, opts);
         if (q.contains("max_noise")) {
             const double maxN = q["max_noise"].get<double>();
@@ -3014,6 +3018,11 @@ std::optional<int> blenderCliCommand(int argc, char** argv) {
             else if (f == "--exr") req["exr"] = nextArg(i, f);
             else if (f == "--exr-bits") req["exr_bits"] = std::stoi(nextArg(i, f));
             else if (f == "--max-noise") req["max_noise"] = std::stod(nextArg(i, f));
+            else if (f == "--style") req["style"] = nextArg(i, f);
+            else if (f == "--cel") req["style"] = "cel";
+            else if (f == "--cel-bands") req["cel_bands"] = std::stoi(nextArg(i, f));
+            else if (f == "--cel-outline-px") req["cel_outline_px"] = std::stod(nextArg(i, f));
+            else if (f == "--transparent-bg") req["transparent_bg"] = true;
             else matched = false;
             }
             }

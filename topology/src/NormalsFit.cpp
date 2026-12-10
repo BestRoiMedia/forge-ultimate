@@ -497,11 +497,72 @@ J fitOnce(ForgeMesh& mesh, const std::vector<Vec3>& occPts, const std::vector<st
     };
     size_t facesWithTarget = 0, flipsUndone = 0;
     double meanAngleBefore = 0, meanAngleAfter = 0;
+
+    // Optional regional map-authority mask [0..1] derived from normalized character proportions so
+    // Nano Banana normal/depth maps can drive full relief on hair, lace, clothing, and armor while
+    // respecting Forge Ultimate's clean procedural hands, feet, smooth face oval, and inner limbs.
+    const bool useRegionalAuth =
+        (o.handsFeetWeight < 0.999) || (o.faceWeight < 0.999) || (o.innerLimbWeight < 0.999);
+    double rXMin = 1e30, rXMax = -1e30, rYMin = 1e30, rYMax = -1e30;
+    for (const Vec3& p : start) {
+        rXMin = std::min(rXMin, p.x);
+        rXMax = std::max(rXMax, p.x);
+        rYMin = std::min(rYMin, p.y);
+        rYMax = std::max(rYMax, p.y);
+    }
+    const double rXSym = 0.5 * (rXMin + rXMax);
+    const double rBodyH = std::max(0.25, rYMax - rYMin);
+    auto smoothstep01 = [](double e0, double e1, double x) -> double {
+        const double t = std::clamp((x - e0) / std::max(1e-9, e1 - e0), 0.0, 1.0);
+        return t * t * (3.0 - 2.0 * t);
+    };
+    auto evalRegionalAuth = [&](const Vec3& p, const Vec3& n) -> double {
+        if (!useRegionalAuth) return 1.0;
+        const double yFrac = (p.y - rYMin) / rBodyH;
+        const double xAbs = std::abs(p.x - rXSym) / rBodyH;
+        const double inward = (p.x >= rXSym) ? -n.x : n.x;
+        double auth = 1.0;
+        if (o.handsFeetWeight < 0.999) {
+            const double wHF = std::clamp(o.handsFeetWeight, 0.0, 1.0);
+            const double fFoot = 1.0 - smoothstep01(0.062, 0.098, yFrac);
+            const double fHandY = smoothstep01(0.28, 0.35, yFrac) * (1.0 - smoothstep01(0.55, 0.62, yFrac));
+            const double fHandX = smoothstep01(0.175, 0.215, xAbs);
+            const double mHF = std::max(fFoot, fHandY * fHandX);
+            auth = std::min(auth, 1.0 - mHF * (1.0 - wHF));
+        }
+        if (o.innerLimbWeight < 0.999) {
+            const double wIL = std::clamp(o.innerLimbWeight, 0.0, 1.0);
+            const double fLegY = smoothstep01(0.05, 0.09, yFrac) * (1.0 - smoothstep01(0.44, 0.49, yFrac));
+            const double fLegX = 1.0 - smoothstep01(0.060, 0.105, xAbs);
+            const double fInLeg = fLegY * fLegX * smoothstep01(0.15, 0.48, inward);
+            const double fArmY = smoothstep01(0.41, 0.46, yFrac) * (1.0 - smoothstep01(0.73, 0.78, yFrac));
+            const double fArmX = smoothstep01(0.10, 0.145, xAbs);
+            const double fInArm = fArmY * fArmX * smoothstep01(0.22, 0.52, std::max(inward, -n.y));
+            const double mIL = std::max(fInLeg, fInArm);
+            auth = std::min(auth, 1.0 - mIL * (1.0 - wIL));
+        }
+        if (o.faceWeight < 0.999) {
+            const double wFC = std::clamp(o.faceWeight, 0.0, 1.0);
+            const double fFaceY = smoothstep01(0.800, 0.828, yFrac) * (1.0 - smoothstep01(0.928, 0.955, yFrac));
+            const double fFaceX = 1.0 - smoothstep01(0.042, 0.065, xAbs);
+            const double fFaceZ = smoothstep01(0.28, 0.56, n.z);
+            const double mFC = fFaceY * fFaceX * fFaceZ;
+            auth = std::min(auth, 1.0 - mFC * (1.0 - wFC));
+        }
+        return std::clamp(auth, 0.0, 1.0);
+    };
+
     auto computeTargets = [&](bool record, double strengthOverride = -1.0) {
         const double effStrength = strengthOverride >= 0.0 ? strengthOverride : o.strength;
         size_t with = 0;
         double angSum = 0, wSum = 0;
         for (size_t f = 0; f < nf; ++f) {
+            const double faceAuth = (strengthOverride >= 0.0) ? 1.0 : evalRegionalAuth(fc[f], fn[f]);
+            if (faceAuth <= 1e-4) {
+                target[f] = fn[f];
+                conf[f] = 0;
+                continue;
+            }
             Vec3 acc{0, 0, 0};
             double wt = 0;
             double bestGrazing = 0;
@@ -556,7 +617,7 @@ J fitOnce(ForgeMesh& mesh, const std::vector<Vec3>& occPts, const std::vector<st
                 continue;
             }
             const Vec3 t = unitv(acc);
-            conf[f] = (o.dominantViewBlend ? bestGrazing : std::min(1.0, wt / 0.5)) * effStrength;
+            conf[f] = (o.dominantViewBlend ? bestGrazing : std::min(1.0, wt / 0.5)) * effStrength * faceAuth;
             target[f] = unitv(add(mul(fn[f], 1.0 - conf[f]), mul(t, conf[f])));
             ++with;
             if (record) {
@@ -660,6 +721,12 @@ J fitOnce(ForgeMesh& mesh, const std::vector<Vec3>& occPts, const std::vector<st
             std::array<double, 6> M{0, 0, 0, 0, 0, 0};
             Vec3 q{0, 0, 0};
             bool any = false;
+            const double vertAuth = evalRegionalAuth(W.pts[i], pn[i]);
+            if (vertAuth <= 1e-4) {
+                PM[i] = M;
+                PQ[i] = q;
+                return;
+            }
             // only the view that faces the point most squarely (views disagree slightly; several pull it apart)
             int best = -1;
             double bestFacing = o.minFacing;
@@ -690,7 +757,7 @@ J fitOnce(ForgeMesh& mesh, const std::vector<Vec3>& occPts, const std::vector<st
                 const double z = dotv(W.pts[i], v.toCam);
                 if (std::abs(double(v.depth[at]) - z) > o.depthSlackMm / 1000.0) continue;
                 if (v.detail[at] == 0.f) continue;
-                const double w = o.depthWeight * facing * facing * depthScale;
+                const double w = o.depthWeight * vertAuth * facing * facing * depthScale;
                 const Vec3 c = v.toCam;
                 const double zt = z + double(v.detail[at]);
                 M[0] += w * c.x * c.x, M[1] += w * c.x * c.y, M[2] += w * c.x * c.z;
@@ -801,11 +868,12 @@ J fitOnce(ForgeMesh& mesh, const std::vector<Vec3>& occPts, const std::vector<st
             rr = rr2;
             for (size_t i = 0; i < np; ++i) pdir[i] = add(r[i], mul(pdir[i], beta));
         }
-        // cap the total move, and keep faces from turning over
+        // cap the total move (scaled by regional authority so protected hands/feet stay locked), and keep faces from turning over
         for (size_t i = 0; i < np; ++i) {
             const Vec3 moved = sub(x[i], start[i]);
             const double ml = lenv(moved);
-            if (ml > maxMoveM) x[i] = add(start[i], mul(moved, maxMoveM / ml));
+            const double lim = useRegionalAuth ? (maxMoveM * std::max(0.10, evalRegionalAuth(start[i], startNrm[i]))) : maxMoveM;
+            if (ml > lim && ml > 1e-12) x[i] = add(start[i], mul(moved, lim / ml));
         }
         // Take the step, shrinking it where faces would turn over: points of a flipping face move half as far, a
         // few times over (a local line search; no point is frozen alone, so no spikes).

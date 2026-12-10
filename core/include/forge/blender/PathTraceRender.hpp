@@ -31,6 +31,12 @@ struct PathTraceOptions {
     std::string exrPath;        // optional 16/32-bit linear OpenEXR output path
     int exrBits{16};            // 16 (`HALF`) or 32 (`FLOAT`)
     std::string pictureDir;
+    // Retro Cel / Anime 3D Shading Mode (`style == "cel"`): crisp 2/3-band sunlit toon ramp + warm/cool
+    // cel shadow tint + ray-traced soft occlusion + Sobel depth/normal hand-inked dark sepia contour lines!
+    std::string style{"pbr"};   // "pbr" | "cel"
+    int celBands{3};            // 2 or 3 discrete cel shading bands
+    double celOutlinePx{1.5};   // hand-inked silhouette & crease contour thickness in pixels (0 = off)
+    bool transparentBg{false};  // write 4-channel RGBA PNG with exact foreground alpha (halo-free compositing!)
 };
 
 nlohmann::json renderPathTracedGLB(const std::string& inputGlb,
